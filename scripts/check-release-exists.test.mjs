@@ -11,10 +11,25 @@ const scriptPath = path.resolve(
   "check-release-exists.ps1",
 );
 
+let cachedPowerShell = null;
+
 function findPowerShell() {
-  if (process.env.VOXEN_POWERSHELL) return process.env.VOXEN_POWERSHELL;
-  if (process.platform === "win32") return "powershell.exe";
-  return "pwsh";
+  if (cachedPowerShell) return cachedPowerShell;
+  const candidates = process.env.VOXEN_POWERSHELL
+    ? [process.env.VOXEN_POWERSHELL]
+    : process.platform === "win32"
+      ? ["pwsh.exe", "powershell.exe"]
+      : ["pwsh", "powershell"];
+  for (const candidate of candidates) {
+    const probe = spawnSync(candidate, ["-NoProfile", "-Command", "$PSVersionTable.PSVersion.Major"], {
+      encoding: "utf8",
+    });
+    if (probe.status === 0 && /^\d+/.test((probe.stdout ?? "").trim())) {
+      cachedPowerShell = candidate;
+      return candidate;
+    }
+  }
+  throw new Error(`No supported PowerShell executable found (tried: ${candidates.join(", ")})`);
 }
 
 function runWithMockGh({ stdout = "[]", stderr = "", exitCode = 0, repository = "owner/Voxen", tag = "v0.1.0" }) {
@@ -177,4 +192,98 @@ test("empty success output is treated as an API failure, not an absent release",
   assert.match(result.output, /returned empty output/);
   assert.match(result.output, /Refusing to treat an empty response as an absent release/);
   assert.doesNotMatch(result.output, /No existing GitHub Release found/);
+});
+
+test("script assigns no read-only PowerShell automatic variables and never references $IsWindows", () => {
+  const scriptSource = fs.readFileSync(scriptPath, "utf8");
+  assert.doesNotMatch(scriptSource, /\$iswindows\b/i, "script must not use any casing of $IsWindows");
+
+  const powerShell = findPowerShell();
+  const escapedScriptPath = scriptPath.replace(/'/g, "''");
+  const command = [
+    "$tokens = $null",
+    "$parseErrors = $null",
+    `$ast = [System.Management.Automation.Language.Parser]::ParseFile('${escapedScriptPath}', [ref]$tokens, [ref]$parseErrors)`,
+    "if ($parseErrors.Count -gt 0) { $parseErrors | ForEach-Object { Write-Error $_.Message }; exit 2 }",
+    "$assignedNames = @{}",
+    "$assignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)",
+    "foreach ($assignment in $assignments) {",
+    "  $left = $assignment.Left",
+    "  if ($left -is [System.Management.Automation.Language.VariableExpressionAst]) { $assignedNames[$left.VariablePath.UserPath] = $true }",
+    "}",
+    "$assignedNames.Keys | Sort-Object",
+  ].join("; ");
+  const result = spawnSync(powerShell, ["-NoProfile", "-Command", command], {
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, `${result.stdout ?? ""}\n${result.stderr ?? ""}`);
+  const assignedNames = (result.stdout ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  assert.ok(assignedNames.length > 0, "AST should find script variable assignments");
+
+  const readOnlyAutomaticVariables = new Set([
+    "iswindows",
+    "islinux",
+    "ismacos",
+    "iscoreclr",
+    "psversiontable",
+    "host",
+    "pid",
+    "home",
+    "pwd",
+    "psscriptroot",
+    "pscommandpath",
+    "myinvocation",
+    "lastexitcode",
+    "error",
+    "args",
+    "input",
+    "matches",
+    "psitem",
+    "_",
+    "true",
+    "false",
+    "null",
+    "stacktrace",
+    "executioncontext",
+    "nestedpromptlevel",
+    "profile",
+    "pshome",
+    "shellid",
+    "psdebugcontext",
+    "event",
+    "eventargs",
+    "eventsubscriber",
+    "sender",
+    "switch",
+    "foreach",
+    "this",
+    "consolefilename",
+    "ofs",
+    "outputencoding",
+    "maximumhistorycount",
+  ]);
+  const collisions = assignedNames.filter((name) =>
+    readOnlyAutomaticVariables.has(name.toLowerCase()),
+  );
+  assert.deepEqual(collisions, [], `Script assigns read-only/automatic PowerShell variables: ${collisions.join(", ")}`);
+  assert.ok(
+    assignedNames.some((name) => name.toLowerCase() === "iswindowsreleaseenvironment"),
+    "expected renamed platform variable to be present",
+  );
+});
+
+test("script executes directly under the detected PowerShell with mocked gh output", () => {
+  const powerShell = findPowerShell();
+  const versionProbe = spawnSync(
+    powerShell,
+    ["-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()"],
+    { encoding: "utf8" },
+  );
+  assert.equal(versionProbe.status, 0);
+  const result = runWithMockGh({ stdout: "[]\n", tag: "v0.1.0" });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /No existing GitHub Release found/);
 });

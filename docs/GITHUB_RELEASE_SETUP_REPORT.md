@@ -407,3 +407,129 @@ If you prefer not to move the existing tag, an alternative is to publish a new p
 (`npm run version:set -- 0.1.1`, commit, push `master`, `git tag v0.1.1`,
 `git push origin v0.1.1`). Do not overwrite a published GitHub Release; none existed for `v0.1.0`
 at the time of the failed run.
+
+---
+
+## 14. Follow-up fix — PowerShell `$IsWindows` variable collision in release detection
+
+### Root cause
+
+The second `v0.1.0` GitHub Actions run failed again at
+`Fail clearly if a release already exists for this tag` with:
+
+```text
+check-release-exists.ps1: Cannot overwrite variable IsWindows because it is read-only or constant.
+```
+
+`scripts/check-release-exists.ps1` declared a local helper variable:
+
+```powershell
+$isWindows = ($env:OS -eq "Windows_NT") -or ([System.IO.Path]::DirectorySeparatorChar -eq '\')
+```
+
+PowerShell variable names are case-insensitive, and PowerShell 6+ (including `pwsh` on GitHub's
+`windows-latest` runner) provides a built-in read-only automatic variable `$IsWindows`. Assigning
+`$isWindows` therefore attempted to overwrite the protected automatic variable and terminated the
+script before the `gh release list` command ran.
+
+The earlier test suite executed locally with Windows PowerShell 5.1 (`5.1.26100.10248`), where
+`$IsWindows` is not defined as an automatic variable, so the collision was not exercised locally.
+The GitHub-hosted runner uses PowerShell 7 (`pwsh`), where `$IsWindows` exists and is read-only.
+
+### Exact changes
+
+1. **`scripts/check-release-exists.ps1`** — renamed the conflicting variable and made other local
+   variable names descriptive/application-specific after reviewing all assignments:
+   - `$isWindows` → **`$isWindowsReleaseEnvironment`** (fixes the read-only collision)
+   - `$isBatchShim` → `$isWindowsBatchShim`
+   - `$psi` → `$processStartInfo`
+   - `$process` → `$ghProcess`
+   - `$comspec` → `$commandProcessorPath`
+   - `$stdoutTask` / `$stderrTask` → `$stdoutReadTask` / `$stderrReadTask`
+   - `$parsed` → `$parsedReleaseJson`
+   - `$releases` → `$existingReleases`
+   - `$state` → `$existingReleaseState`
+   - function parameter `$Value` → `$argumentValue`
+   - No remaining `$IsWindows`/`$isWindows` reference exists in the script. `$ErrorActionPreference`
+     is intentionally assigned (mutable preference variable, not read-only).
+   - Release detection behavior is unchanged: missing release exits `0`; matching draft or published
+     release fails clearly with state; API/auth failure reports actual stdout/stderr; exact
+     case-sensitive `tagName` matching; repository-scoped `gh release list --limit 1000 --json
+     tagName,isDraft`.
+2. **`scripts/check-release-exists.test.mjs`** — extended regression tests:
+   - PowerShell selection now prefers `pwsh.exe`/`pwsh` (actual GitHub runner/PS7 runtime) and falls
+     back to `powershell.exe` (Windows PowerShell 5.1) locally; actual script is executed directly.
+   - Added AST regression test that parses the actual `scripts/check-release-exists.ps1`, verifies
+     zero parse errors, enumerates every assignment target variable, asserts none collides with
+     read-only automatic PowerShell variables (`IsWindows`, `IsLinux`, `IsMacOS`, `PSVersionTable`,
+     `Host`, `PID`, etc. case-insensitively), verifies no `$isWindows` text reference remains, and
+     confirms the renamed `$isWindowsReleaseEnvironment` variable exists.
+   - Added direct-execution test under the detected PowerShell with mocked `gh` output.
+   - Existing mocked cases A–E, stdout/stderr preservation, malformed JSON, and empty output tests
+     remain and all execute the actual script file (not a copied implementation).
+3. **`docs/GITHUB_RELEASE_SETUP_REPORT.md`** — this follow-up section added.
+
+### Test results
+
+| Check | Result |
+|---|---|
+| `scripts/check-release-exists.ps1` direct command with mock `gh` (`[]`) on PATH | Exit `0`; output: `No existing GitHub Release found for tag 'v0.1.0' in repository 'owner/Voxen' (checked 0 release(s)). Continuing.`; mock args recorded `release list --repo owner/Voxen --limit 1000 --json tagName,isDraft` |
+| `npm run test:scripts` | **16 passed, 0 failed** (10 release-check tests including AST variable-collision regression + 6 version-sync tests) |
+| `scripts/check.ps1` | `All Voxen quality checks passed.` (includes `npm run test:scripts`, `npm run version:check`, typecheck, build, cargo fmt, clippy, cargo test) |
+| `cargo test` | **153 passed, 0 failed, 13 ignored** |
+| PowerShell used for local tests | Windows PowerShell **5.1.26100.10248** (test harness automatically prefers `pwsh` when available; run on GitHub runner uses PowerShell 7) |
+| AST parse/assignment audit | `PARSE_ERRORS=0`; assigned variables: `commandInfo, commandProcessorPath, details, detailText, ErrorActionPreference, existingReleases, existingReleaseState, exitCode, ghArgs, ghProcess, isWindowsBatchShim, isWindowsReleaseEnvironment, launchError, matchingRelease, parsedReleaseJson, parseError, processStartInfo, quotedArgs, releaseTag, resolvedCommand, stderrReadTask, stderrText, stderrTrimmed, stdoutReadTask, stdoutText, stdoutTrimmed` — no read-only/automatic collision |
+| Workflow YAML parse | Both `release.yml` and `ci-windows.yml` valid |
+| Real GitHub Actions rerun (PowerShell 7) | **Pending** — requires user to push this fix commit and update/retry `v0.1.0` |
+
+### Remaining limitations
+
+- `pwsh` is not installed on the local validation machine, so local runtime execution was under
+  Windows PowerShell 5.1; the AST collision check covers `$IsWindows` and other read-only automatic
+  variables, and the test harness will execute under `pwsh` on GitHub's `windows-latest` runner.
+- The actual GitHub Actions release run has not yet been observed after this fix; verification is
+  local/mocked until the user retries.
+- Prior release-pipeline limitations remain unchanged: unsigned installer/SmartScreen, clean-VM
+  validation pending, project LICENSE selection pending, CUDA/VC++ redistribution legal review
+  recommended, hardware-dependent tests ignored on hosted CI, and `--limit 1000` release list window.
+
+### Commands required to retry the `v0.1.0` release
+
+Current local history before this fix:
+
+- `4ef78f1` — Initial commit
+- `ed227d0` — Previous release existence check fix
+- New fix commit on `master` (message: `Rename IsWindows variable in release check`; use
+  `git rev-parse HEAD` / `<NEW_FIX_COMMIT_SHA>` below)
+
+The local `v0.1.0` tag currently points to `ed227d0`; no push, tag deletion, tag recreation, or
+release creation was performed by this task. Because GitHub Actions runs the workflow file from the
+tagged commit, update the tag to the new fix commit after pushing `master`:
+
+```bash
+# 1. Verify local state and get the new fix commit hash
+git status
+git log --oneline -4
+git rev-parse HEAD
+
+# 2. Push the new fix commit to master
+git push origin master
+
+# 3. Move v0.1.0 to the new fix commit (no GitHub Release exists yet)
+git tag -f v0.1.0 <NEW_FIX_COMMIT_SHA>
+git push --force origin refs/tags/v0.1.0
+
+# 4. Inspect the new Windows Release workflow run
+gh run list --workflow release.yml --limit 3
+```
+
+If the tag update does not create a new Actions run, delete and re-push the tag from the user side:
+
+```bash
+git push origin :refs/tags/v0.1.0
+git push origin refs/tags/v0.1.0
+```
+
+Alternative: keep `v0.1.0` immutable and release a new patch version:
+`npm run version:set -- 0.1.1`, commit, `git push origin master`, then `git tag v0.1.1` and
+`git push origin v0.1.1`.

@@ -55,50 +55,50 @@ if (-not (Test-Path -LiteralPath $GhCommand)) {
 }
 
 function ConvertTo-QuotedArgument {
-    param([string]$Value)
-    if ($Value -match '[\s"]') {
-        return '"' + ($Value -replace '"', '\"') + '"'
+    param([string]$argumentValue)
+    if ($argumentValue -match '[\s"]') {
+        return '"' + ($argumentValue -replace '"', '\"') + '"'
     }
-    return $Value
+    return $argumentValue
 }
 
-$psi = New-Object System.Diagnostics.ProcessStartInfo
-$psi.UseShellExecute = $false
-$psi.RedirectStandardOutput = $true
-$psi.RedirectStandardError = $true
-$psi.CreateNoWindow = $true
+$processStartInfo = New-Object System.Diagnostics.ProcessStartInfo
+$processStartInfo.UseShellExecute = $false
+$processStartInfo.RedirectStandardOutput = $true
+$processStartInfo.RedirectStandardError = $true
+$processStartInfo.CreateNoWindow = $true
 
-$isWindows = ($env:OS -eq "Windows_NT") -or ([System.IO.Path]::DirectorySeparatorChar -eq '\')
-$isBatchShim = $isWindows -and ($resolvedCommand -match '\.(cmd|bat)$')
-if ($isBatchShim) {
+$isWindowsReleaseEnvironment = ($env:OS -eq "Windows_NT") -or ([System.IO.Path]::DirectorySeparatorChar -eq '\')
+$isWindowsBatchShim = $isWindowsReleaseEnvironment -and ($resolvedCommand -match '\.(cmd|bat)$')
+if ($isWindowsBatchShim) {
     # CreateProcess cannot execute .cmd/.bat directly; route through cmd.exe
     # with the standard /d /s /c quoting form.
-    $comspec = if ($env:ComSpec) { $env:ComSpec } else { "cmd.exe" }
-    $psi.FileName = $comspec
+    $commandProcessorPath = if ($env:ComSpec) { $env:ComSpec } else { "cmd.exe" }
+    $processStartInfo.FileName = $commandProcessorPath
     $quotedArgs = ($ghArgs | ForEach-Object { ConvertTo-QuotedArgument $_ }) -join ' '
-    $psi.Arguments = '/d /s /c ""' + $resolvedCommand + '" ' + $quotedArgs + '"'
+    $processStartInfo.Arguments = '/d /s /c ""' + $resolvedCommand + '" ' + $quotedArgs + '"'
 } else {
-    $psi.FileName = $resolvedCommand
-    $psi.Arguments = ($ghArgs | ForEach-Object { ConvertTo-QuotedArgument $_ }) -join ' '
+    $processStartInfo.FileName = $resolvedCommand
+    $processStartInfo.Arguments = ($ghArgs | ForEach-Object { ConvertTo-QuotedArgument $_ }) -join ' '
 }
 
-$process = New-Object System.Diagnostics.Process
-$process.StartInfo = $psi
+$ghProcess = New-Object System.Diagnostics.Process
+$ghProcess.StartInfo = $processStartInfo
 try {
-    if (-not $process.Start()) {
+    if (-not $ghProcess.Start()) {
         throw "process did not start"
     }
-    $stdoutTask = $process.StandardOutput.ReadToEndAsync()
-    $stderrTask = $process.StandardError.ReadToEndAsync()
-    $process.WaitForExit()
-    $stdoutText = $stdoutTask.GetAwaiter().GetResult()
-    $stderrText = $stderrTask.GetAwaiter().GetResult()
-    $exitCode = $process.ExitCode
+    $stdoutReadTask = $ghProcess.StandardOutput.ReadToEndAsync()
+    $stderrReadTask = $ghProcess.StandardError.ReadToEndAsync()
+    $ghProcess.WaitForExit()
+    $stdoutText = $stdoutReadTask.GetAwaiter().GetResult()
+    $stderrText = $stderrReadTask.GetAwaiter().GetResult()
+    $exitCode = $ghProcess.ExitCode
 } catch {
     $launchError = $_.Exception.Message
     throw "Failed to run GitHub CLI while checking releases for repository '$Repository' (command: $GhCommand release list). Actual error: $launchError"
 } finally {
-    $process.Dispose()
+    $ghProcess.Dispose()
 }
 
 if ($null -eq $stdoutText) { $stdoutText = "" }
@@ -127,20 +127,20 @@ if ([string]::IsNullOrWhiteSpace($stdoutTrimmed)) {
 }
 
 try {
-    $parsed = ConvertFrom-Json -InputObject $stdoutTrimmed -ErrorAction Stop
+    $parsedReleaseJson = ConvertFrom-Json -InputObject $stdoutTrimmed -ErrorAction Stop
 } catch {
     $parseError = $_.Exception.Message
     throw "Failed to parse GitHub Releases JSON for repository '$Repository' and tag '$Tag': $parseError. Actual output: $stdoutTrimmed"
 }
 
 # `gh ... --json` returns a JSON array; normalize single/empty results safely.
-$releases = @()
-if ($null -ne $parsed) {
-    $releases = @($parsed)
+$existingReleases = @()
+if ($null -ne $parsedReleaseJson) {
+    $existingReleases = @($parsedReleaseJson)
 }
 
 $matchingRelease = $null
-foreach ($release in $releases) {
+foreach ($release in $existingReleases) {
     if ($null -eq $release) { continue }
     $releaseTag = $release.tagName
     if ($releaseTag -is [string] -and [string]::Equals($releaseTag, $Tag, [System.StringComparison]::Ordinal)) {
@@ -150,9 +150,9 @@ foreach ($release in $releases) {
 }
 
 if ($null -ne $matchingRelease) {
-    $state = if ($matchingRelease.isDraft -eq $true) { "draft" } else { "published" }
-    throw "A GitHub Release already exists for tag '$Tag' in repository '$Repository' (state: $state). Refusing to overwrite, modify, or upload duplicate assets; delete the existing release manually before retrying."
+    $existingReleaseState = if ($matchingRelease.isDraft -eq $true) { "draft" } else { "published" }
+    throw "A GitHub Release already exists for tag '$Tag' in repository '$Repository' (state: $existingReleaseState). Refusing to overwrite, modify, or upload duplicate assets; delete the existing release manually before retrying."
 }
 
-Write-Host "No existing GitHub Release found for tag '$Tag' in repository '$Repository' (checked $($releases.Count) release(s)). Continuing."
+Write-Host "No existing GitHub Release found for tag '$Tag' in repository '$Repository' (checked $($existingReleases.Count) release(s)). Continuing."
 exit 0
