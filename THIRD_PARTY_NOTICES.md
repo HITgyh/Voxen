@@ -102,3 +102,29 @@ files are not part of the Voxen application and are excluded from product distri
 - **`windows` / `windows-core` crates** (0.101.0): MIT OR Apache-2.0 — https://github.com/microsoft/windows-rs
 - Windows WASAPI process-loopback APIs are provided by the operating system; no additional
   third-party capture library is linked.
+
+## Release bundle notes (Phase 9 audit — 2026-12-16)
+
+- **Voxen project license:** no license has been selected for Voxen's own source code and no
+  `LICENSE` file is present; the project owner's license decision is pending. Third-party licenses
+  below apply independently. See `docs/LICENSE_AUDIT.md`.
+- **Windows code signing:** the Voxen v0.1.1 installer and executables are currently unsigned;
+  SmartScreen/Smart App Control behavior and user verification guidance are documented in
+  `docs/CODE_SIGNING_AND_SMARTSCREEN.md`.
+- **MSVC runtime DLLs:** `msvcp140*.dll`, `vcruntime140*.dll`, `concrt140.dll`, and `vcomp140.dll`
+  (Microsoft-signed, file version 14.44.35211.0) are bundled unmodified in the app-local
+  `nemo-speech\bin` runtime directory as shipped in the official NeMo-Speech.cpp v0.3.1 archive.
+  They are Microsoft Visual C++ Redistributable files; redistribution is subject to Microsoft
+  Visual Studio license terms and requires license-owner confirmation. An alternative deployment
+  using the official Microsoft `vc_redist.x64.exe` prerequisite is recommended for review in
+  `docs/DEPENDENCY_MANIFEST.md`.
+- **NVIDIA CUDA/cuBLAS DLLs:** `cublas64_13.dll` and `cublasLt64_13.dll` (CUDA 13, NVIDIA-signed)
+  are bundled from the official NeMo archive with the NVIDIA CUDA EULA text
+  (`nemo-speech\share\licenses\nemo-speech\nvidia\cuda-runtime\EULA.txt`) and upstream notices.
+  See `docs/DEPENDENCY_MANIFEST.md` and `docs/LICENSE_AUDIT.md` for the verified redistributable
+  listing and pending legal review note.
+- **ONNX Runtime** (`onnxruntime.dll` 1.28.2, MIT) and **Silero VAD v5** (`silero_vad.onnx`, MIT)
+  remain bundled with their license texts under `onnxruntime/` and `vad/`.
+- **Rust/npm dependencies:** exact versions are in `src-tauri/Cargo.lock` and `package-lock.json`;
+  the Phase 9 audit found permissive licenses for the direct dependencies, with transitive
+  MPL-2.0 components noted in `docs/LICENSE_AUDIT.md` for notice/source-obligation review.

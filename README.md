@@ -1,59 +1,70 @@
+# Voxen
+
+**English** | [简体中文](README.zh-CN.md)
+
 <p align="center">
   <img src="src-tauri/icons/128x128.png" alt="Voxen logo" width="96" height="96" />
 </p>
 
-<h1 align="center">Voxen</h1>
-
 <p align="center"><strong>Listen locally. Transcribe instantly.</strong></p>
 
-<p align="center">
-  Local-first, real-time English speech recognition for Windows. Capture one application's audio,
-  transcribe it on-device, and read live captions without cloud ASR, accounts, or a general-purpose LLM.
-</p>
+Voxen is a local-first Windows desktop application for real-time English speech recognition. It
+captures audio from one user-selected Windows application, transcribes English speech on-device
+with NVIDIA CUDA acceleration (or CPU fallback), and displays low-latency live captions and a
+floating subtitle window — without cloud ASR, accounts, telemetry, or a general-purpose LLM.
 
-> **Status:** Windows 11 x64 desktop application, Phases 1–8 and the Dashboard/audio-source UI
-> refinement complete. The initial supported release target is **Windows 11 (x64)**. macOS is not
-> supported; see [Known limitations](#known-limitations).
+> **Current status:** v0.1.1 (Windows x64 release candidate). Windows 11 x64 is the supported
+> target and the only platform verified on hardware. macOS is **not supported**. See
+> [Hardware requirements](#hardware-requirements) and
+> [docs/HARDWARE_VALIDATION_REPORT.md](docs/HARDWARE_VALIDATION_REPORT.md) for verified vs
+> unverified configurations.
+
+## Product positioning
+
+Voxen is a privacy-focused, offline-first alternative for reading live English captions from a
+single application (for example a browser playing a lecture, meeting, or video) without routing
+audio through a cloud service or capturing the whole desktop. It is an early-stage local desktop
+app: unsigned installers may trigger Windows SmartScreen/Smart App Control warnings, and some
+hardware/audio configurations remain under validation (documented below).
 
 ## Key features
 
 - **Local real-time English transcription** — NeMo-Speech.cpp v0.3.1 C ABI via Rust FFI with
-  NVIDIA CUDA acceleration (explicit CPU fallback is also available) and Nemotron Streaming EN
-  0.6B Q8_0.
-- **Application-specific audio capture** — Windows WASAPI process-tree loopback captures only the
-  selected application and its child processes. It never falls back to system-wide audio or a
-  microphone.
-- **Audio device-change resilience** — native `IMMNotificationClient` monitoring, probe-only
-  Process Loopback rebuild when actually invalidated, bounded retries, explicit recovery states,
-  and audio-gap accounting while preserving the session and ASR model.
-- **Partial + final transcripts** — Silero VAD v5 (ONNX Runtime, CPU) segments speech with
-  pre-roll/post-roll and endpoint silence; provisional text updates in place and final segments are
+  Nemotron Streaming EN 0.6B Q8_0; CUDA acceleration (verified on RTX 4060 Ti 8 GB) and explicit
+  CPU fallback.
+- **Application-specific audio capture** — Windows WASAPI Process Loopback captures only the
+  selected application and its child processes. Voxen **never** falls back to system-wide audio,
+  microphone, virtual audio devices, or another application.
+- **Audio-device change monitoring/recovery** — native `IMMNotificationClient` detection,
+  probe-only Process Loopback validation/rebuild, bounded retries, explicit recovery states, and
+  audio-gap accounting while preserving the session and loaded ASR runtime.
+- **Partial + final transcripts** — Silero VAD v5 (ONNX Runtime, CPU) speech segmentation with
+  pre-roll/post-roll and endpoint silence; provisional text updates in place; confirmed finals are
   immutable.
-- **Local library** — SQLite WAL persistence, schema migrations, FTS5 full-text search, session
-  rename/description/tags, segment editing with original-ASR preservation, and TXT / SRT / WebVTT /
-  JSON export.
-- **Floating subtitles** — a separate transparent, always-on-top, resizable overlay with a minimal
-  surface (small hide button, top drag strip, native resize grip, selectable text). All appearance
-  and behavior options live in **Settings → Subtitles**.
-- **Quick Panel** — a compact three-function desktop panel: source selection, Start/Stop
-  Transcription, and Show/Hide Floating Subtitles.
-- **Windows integration** — system tray, global shortcuts, startup registration, single-instance
-  guard, minimize-to-tray behavior, and remembered window/overlay positions.
-- **Localization** — English (`en-US`) and Simplified Chinese (`zh-CN`) interface, synchronized
-  across main window, Quick Panel, overlay, tray, notifications, and dialogs. Speech recognition
-  remains English.
-- **Custom vocabulary** — manual entries, six subject categories, CSV/JSON import/export, and
-  conservative whole-word post-processing on final transcript text without overwriting raw ASR
-  output.
+- **Local library** — SQLite WAL persistence (schema v3), FTS5 full-text search, session
+  rename/description/tags, segment display-text editing preserving original ASR text, and
+  TXT/SRT/WebVTT/JSON export.
+- **Minimal floating subtitles** — transparent, always-on-top, resizable overlay with only a small
+  hide button, top drag strip, native resize grip, and selectable text. Appearance/behavior options
+  live in Settings → Subtitles.
+- **Quick Panel** — compact three-function panel: source selection, Start/Stop Transcription,
+  Show/Hide Floating Subtitles, plus small Settings/language access.
+- **Windows integration** — system tray, configurable global shortcuts, startup registration,
+  single-instance guard, minimize-to-tray behavior, remembered main/Quick Panel/overlay geometry.
+- **English / Simplified Chinese UI** — interface localization (`en-US` default, `zh-CN`)
+  synchronized across main window, Quick Panel, overlay, tray, notifications, and dialogs. Speech
+  recognition itself is English-only; recognized English text is never translated.
+- **Custom vocabulary** — manual terms, six subject categories, CSV/JSON import/export, optional
+  conservative whole-word correction on final transcript text while preserving raw ASR output.
 - **Model Manager** — explicit NVIDIA Open Model License acceptance, download progress/cancel,
-  SHA-256 verification, load/unload lifecycle, and corrupt-model recovery. Model weights are
-  downloaded on demand and are not bundled.
-- **Privacy by default** — no telemetry, accounts, cloud transcription, or network dependency at
-  runtime beyond explicit model downloads.
+  SHA-256 verification, load/unload lifecycle, corrupt-model recovery. Model weights are not
+  bundled; they are downloaded on demand.
+- **Privacy by default** — no Voxen accounts, telemetry, analytics, cloud transcription, or runtime
+  network calls except the user-initiated model download.
 
 ## Screenshots
 
-| Dashboard & diagnostics | Live Transcript |
+| Dashboard | Live Transcript |
 | --- | --- |
 | ![Voxen Dashboard](docs/images/dashboard.png) | ![Voxen Live Transcript](docs/images/live-transcript.png) |
 
@@ -63,302 +74,273 @@
 
 More: [expanded diagnostics](docs/images/diagnostics.png).
 
-## Supported platforms
+## Windows support status
 
-- **Windows 11 x64** — initial supported release target (`x86_64-pc-windows-msvc`).
-- Windows 10 build 20348+ is required by WASAPI process loopback for the capture path.
-- **Not supported:** macOS, Linux, Windows ARM64. Parts of the architecture are platform-bounded,
-  but no macOS build or support is provided.
+- **Supported target:** Windows 11 x64 (`x86_64-pc-windows-msvc`).
+- **Not supported:** macOS, Linux, Windows ARM64, 32-bit Windows.
+- Windows 10 build 20348+ is expected to provide WASAPI process-loopback APIs, but Windows 10 has
+  **not been tested** in Phase 9 and is not an officially verified configuration.
+- **Installed release verification:** v0.1.1 NSIS installer built, verified (payload/hash), and
+  installed/tested on the Windows 11 reference machine. **Clean Windows VM installation**
+  (without existing app data or preinstalled VC++ runtime) has **not** been tested; do not assume
+  clean-machine portability yet.
 
-## System requirements
+## Hardware requirements
 
-- Windows 11 x64 (Windows 10 build 20348+ minimum for process loopback)
-- Microsoft Edge WebView2 Runtime (included with Windows 11)
-- NVIDIA GPU with a current NVIDIA driver for CUDA inference (CPU inference fallback is supported)
-- ~1.5 GB free disk space (approximately 630 MB bundled native runtime + ~700 MB downloaded model,
-  plus local transcripts)
-- No separate CUDA Toolkit or Visual Studio installation is required to **run** the release
-  installer: the release NSIS installer bundles the NeMo-Speech.cpp v0.3.1 Windows x64 CUDA
-  runtime DLLs (including CUDA runtime/cuBLAS libraries redistributed under NVIDIA's CUDA EULA)
-  and ONNX Runtime. A compatible NVIDIA GPU driver is still required for CUDA.
+Only the configuration marked **Verified** has been tested with real CUDA, WASAPI process
+loopback, and transcription. Values marked *Estimated* are guidance, not validated minimums. See
+[docs/HARDWARE_REQUIREMENTS.md](docs/HARDWARE_REQUIREMENTS.md) for details and measurements.
+
+| Component | Minimum | Recommended | Verified reference configuration |
+|---|---|---|---|
+| OS | Minimum configuration under validation; Windows 11 x64 supported target (Windows 10 build 20348+ expected, NOT TESTED) | Windows 11 x64 with WebView2 Runtime | Windows 11 build 10.0.26300 x64 |
+| CPU | Minimum configuration under validation | Modern x64 desktop/laptop CPU *(estimated)* | Intel Core i5-13400F, 10C/16T |
+| RAM | Minimum configuration under validation | 16 GB+ *(estimated, not tested on 16 GB)* | 32 GB |
+| GPU | NVIDIA CUDA-capable GPU; minimum VRAM under validation (CPU fallback available) | NVIDIA CUDA GPU of RTX 4060 Ti 8 GB class or newer *(other models untested)* | NVIDIA GeForce RTX 4060 Ti 8 GB (compute 8.9) |
+| VRAM | Minimum configuration under validation | 8 GB verified sufficient | 8 GB |
+| NVIDIA driver | Driver compatible with bundled CUDA 13 runtime; exact minimum NOT TESTED | Current NVIDIA Windows driver | 616.92 (CUDA UMD 13.4) |
+| Storage | ~1.4 GB for app+runtime+model plus data; free-space minimum under validation | 3 GB+ free SSD *(estimated)* | Installed app ~666 MiB; model ~668 MiB |
+
+- **Memory measurements (Phase 9):** CUDA worker test process RSS ~569 MB; CPU worker test ~1,082 MB;
+  installed app live capture process working set ~627 MB at soak start (see hardware validation
+  report). GPU memory used during CUDA test ~2,056 MB total including desktop baseline (~1,007 MiB);
+  incremental usage ~1 GB on the 8 GB reference GPU.
+- **CPU fallback:** available and verified on the reference machine (RTF 0.278 vs 0.080 CUDA on
+  the same fixture), but slower; performance on low-end CPUs is not tested.
+- **Not verified:** all NVIDIA GPUs other than RTX 4060 Ti 8 GB, RTX 4060 non-Ti, <8 GB VRAM GPUs,
+  8/16 GB RAM machines, low-core CPUs, Windows 10.
+
+## Software dependencies
+
+- **Required at runtime:** Microsoft Edge WebView2 Runtime (included with Windows 11); a compatible
+  NVIDIA graphics driver for CUDA mode (CPU mode does not require an NVIDIA GPU); Windows
+  WASAPI/COM APIs.
+- **Bundled in the v0.1.1 release installer:** NeMo-Speech.cpp v0.3.1 Windows x64 CUDA runtime
+  DLLs (including redistributable CUDA 13 cuBLAS/cuBLASLt and Microsoft-signed MSVC runtime DLLs
+  from the official upstream archive), Silero VAD v5 ONNX model, ONNX Runtime 1.28.2 DLL, and
+  upstream license/notice/CUDA EULA files. No model weights are bundled.
+- **Downloaded after first launch:** Nemotron Streaming EN 0.6B Q8_0 GGUF (~700 MB) via Model
+  Manager after explicit NVIDIA Open Model License acceptance.
+- **Not required on end-user machines on the verified configuration:** Rust, Node.js, Python,
+  Visual Studio IDE, CUDA Toolkit. See the clean-machine/VC++ caveats in
+  [docs/DEPENDENCY_MANIFEST.md](docs/DEPENDENCY_MANIFEST.md) — clean-VM validation is pending and
+  the project owner should confirm the MSVC runtime deployment strategy.
 
 ## Installation
 
-### From GitHub Releases
+### Download from GitHub Releases
 
-1. Open **GitHub → Releases** and select a published version.
-2. Download the Windows installer (for example `Voxen_0.1.0_x64-setup.exe`) and
-   `SHA256SUMS.txt`.
-3. Optionally verify the download in PowerShell:
+Download Voxen **only** from the official repository Releases page:
+**https://github.com/HITgyh/Voxen/releases**
+
+1. Download the Windows installer for the desired version (for example
+   `Voxen_0.1.1_x64-setup.exe`) and `SHA256SUMS.txt`.
+2. Verify SHA-256 in PowerShell:
 
    ```powershell
-   Get-FileHash .\Voxen_0.1.0_x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\Voxen_0.1.1_x64-setup.exe -Algorithm SHA256
    Get-Content .\SHA256SUMS.txt
    ```
 
-4. Run the NSIS installer. It installs per-user (`installMode: currentUser`).
+   The lowercase hash must match the installer file.
 
-> **Unsigned installer notice:** release builds are currently **not code-signed**. Windows
-> SmartScreen may show an “Unknown publisher” warning; the project does not ask you to disable
-> Windows security protections. Code signing is a future release-infrastructure task.
->
-> **Clean-machine validation:** local NSIS build and payload verification are performed during
-> release preparation, but installation on a fresh clean Windows VM is still pending first-release
-> validation. Treat the first beta as early-access software.
+3. Run the NSIS installer. It installs per-user (`installMode: currentUser`), so administrator
+   rights are normally not required.
+4. **SmartScreen / Smart App Control notice:** v0.1.1 release artifacts are currently
+   **unsigned**. Windows SmartScreen may show an “Unknown publisher” / “Windows protected your PC”
+   warning, and Smart App Control on a clean enforcement-mode Windows 11 device may block unknown
+   unsigned apps. Voxen does not ask users to disable Windows security protections. Verify the
+   checksum and download only from the official Releases page. See
+   [docs/CODE_SIGNING_AND_SMARTSCREEN.md](docs/CODE_SIGNING_AND_SMARTSCREEN.md).
+5. **Clean-machine validation:** local installer payload/hash and install-over-existing validation
+   passed, but installation on a fresh clean Windows VM is still pending. Treat v0.1.x as early
+   beta software.
+
+### Installer integrity / size (v0.1.1 local build)
+
+- Installer: `Voxen_0.1.1_x64-setup.exe` — 492,804,690 bytes (469.98 MiB)
+- SHA-256: `9a0da913d16974185843e6363b644f8532e853a09377db6a67c93ca79d3b66b4`
+- Bundled runtime includes NeMo/CUDA DLLs, licenses/CUDA EULA, Silero VAD, ONNX Runtime; no GGUF
+  model weights.
 
 ## First-run setup
 
 1. Launch **Voxen** from the Start menu.
-2. Open **Settings → Models** (or the Dashboard’s **Open Model Manager**) and review the
-   **NVIDIA Open Model License** for **Nemotron Speech Streaming EN 0.6B**. Accept the license,
-   then download and verify the Q8_0 model (~700 MB). Model weights are never shipped inside the
-   installer.
-3. Open **Live Transcript**. Start audio playback in the application you want to transcribe
-   (for example a browser playing a video). Voxen lists applications with Windows audio sessions.
-4. Select an application (clicking it immediately saves it as the selected source), then press
-   **Start Listening**.
-5. Optionally press **Show Floating Subtitles** and minimize Voxen. Floating subtitles stay above
-   normal windows; drag the slim top strip to move them, use the bottom-right grip to resize, and
-   use the small close `×` to hide them (capture continues).
+2. Open **Settings → Models** (or Dashboard → **Open Model Manager**).
+3. Review and accept the **NVIDIA Open Model License** for **Nemotron Speech Streaming EN 0.6B**.
+4. Download the Q8_0 model (~700 MB). Voxen writes a temporary `.partial` file, verifies size and
+   SHA-256, and atomically installs it (default `%APPDATA%\com.voxen.desktop\models`, or
+   `VOXEN_MODELS_DIR`).
+5. Open **Live Transcript**, start audio playback in the app you want to transcribe, select the
+   application, press **Start Listening**, and optionally **Show Floating Subtitles**.
 
-Model downloads are the only runtime network operation and are initiated explicitly by the user in
-Model Manager. If the NeMo runtime was not found, for example in an un-staged development build,
-see [Installation Guide](docs/INSTALLATION_GUIDE.md).
+## Nemotron model download
 
-## Model download
-
-- **Primary live engine:** `Nemotron Streaming EN 0.6B` Q8_0 GGUF
-  (`699,872,960` bytes, SHA-256
-  `d9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d`), distributed under the
-  **NVIDIA Open Model License**. The license text snapshot is in
-  [`licenses/NVIDIA-Open-Model-License.html`](licenses/NVIDIA-Open-Model-License.html).
-  Download sources are configured in the app registry (ModelScope mirror / Hugging Face).
-- **Optional companion:** `Parakeet TDT 0.6B v3` Q8_0 GGUF is registered and downloadable under
-  CC-BY-4.0, but inference is explicitly **not implemented** for it in this build.
-- Downloads go to a temporary `.partial` file, are verified for exact size and SHA-256, and are
-  atomically installed. Partial downloads are never loaded.
-- Model files are stored in the per-user application data directory
-  (`%APPDATA%\com.voxen.desktop\models` by default, or `VOXEN_MODELS_DIR` if set).
+- **Model:** `nemotron-speech-streaming-en-0.6b.q8_0.gguf`
+- **Size / SHA-256:** 699,872,960 bytes /
+  `d9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d`
+- **License:** NVIDIA Open Model License (snapshot:
+  [`licenses/NVIDIA-Open-Model-License.html`](licenses/NVIDIA-Open-Model-License.html)); the app
+  requires explicit license acceptance before download.
+- **Sources:** ModelScope mirror (`nv-community/nemotron-speech-streaming-en-0.6b`) and Hugging Face
+  (`nvidia/nemotron-speech-streaming-en-0.6b`), configured in the app registry.
+- **Not bundled** in Git or the installer; partial downloads are never loaded.
+- Parakeet TDT 0.6B v3 Q8_0 is registered/downloadable under CC-BY-4.0 but inference is not
+  implemented in this build.
 
 ## Basic usage
 
-1. **Choose an app:** Live Transcript shows available applications in a clickable list with
-   friendly names. The first available app is selected automatically only when no source has ever
-   been saved; a valid saved source is preserved; an unavailable saved source shows a warning and
-   is never silently replaced.
-2. **Start/stop:** one primary **Start/Stop Listening** button controls capture. Changing the
-   source while recording is blocked; stop first. If the selected app exits, capture stops with a
-   visible error and Voxen does not switch sources.
-3. **Floating subtitles:** toggle Show/Hide from Live Transcript, Quick Panel, or the tray. The
-   overlay is controlled from **Settings → Subtitles** (display mode, previous sentence, follow
-   latest, auto-scroll, always-on-top, click-through, typography, colors, opacity, size/layout).
-4. **Quick Panel:** open from the sidebar or tray (`Open Quick Panel`) for a compact source
-   selector, Start/Stop Transcription, Show/Hide Floating Subtitles, and Settings/language access.
-   Hiding Quick Panel never stops capture.
-5. **History:** sessions and confirmed segments are saved automatically. Search with FTS5, filter
-   by app/model/date/tag/status, open the transcript viewer, edit display text while preserving the
-   original ASR text, and export TXT / SRT / VTT / JSON.
-6. **Vocabulary:** add terms in Settings → Vocabulary to apply conservative canonical spelling to
-   final transcript text. Raw ASR text and word timestamps remain stored separately.
-
-See the [User Guide](docs/USER_GUIDE.md) for detailed workflows and shortcuts.
+1. Start audio playback in the target application.
+2. Open **Live Transcript**. Available applications appear as a clickable list with friendly names.
+   - Clicking an application immediately selects and saves it (no confirm button).
+   - With no previously saved source, the first available application is automatically selected
+     and persisted.
+   - A valid saved source is preserved across restarts.
+   - An unavailable saved source shows a warning and is never silently replaced; pick a replacement.
+   - Source changes are blocked while recording; stop first. If the selected app exits, capture
+     stops with `target_process_exited` and the session is finalized as failed with committed
+     segments preserved.
+3. Press **Start Listening** (one primary context-aware action; becomes **Stop Listening** while
+   capturing).
+4. Press **Show Floating Subtitles** to open/hide the overlay. Drag the slim top strip to move it,
+   use the bottom-right grip to resize, and use the small `×` to hide it (capture continues).
+5. Manage overlay appearance/behavior in **Settings → Subtitles** (display mode, show previous,
+   follow latest, auto-scroll, always-on-top, click-through, typography, colors, opacity,
+   geometry/preview).
+6. Use the **Quick Panel** (sidebar button or tray **Open Quick Panel**) for compact source
+   selection, Start/Stop Transcription, Show/Hide Floating Subtitles, Settings, and language.
+7. Open **History** to search/filter sessions, view transcripts, edit display text while preserving
+   original ASR text, copy, and export TXT/SRT/VTT/JSON.
+8. Add custom vocabulary terms in Settings → Vocabulary (conservative whole-word correction on
+   final text only; raw ASR text/word timestamps preserved).
 
 ## Audio capture explanation
 
-Voxen captures a single selected application through Windows **WASAPI Process Loopback**
-(`ActivateAudioInterfaceAsync` with `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK` and
-`PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE`). The scope is the selected process and its
-child processes only. Voxen does **not** implement or fall back to:
+Voxen captures audio only from the selected application process tree through Windows WASAPI
+Process Loopback (`ActivateAudioInterfaceAsync` + `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`
++ `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE`). It requests 48 kHz stereo PCM16 via
+`AUTOCONVERTPCM`, reports the endpoint mix format for diagnostics, and never uses microphone,
+system-wide/default-device loopback, virtual audio cables, or automatic source fallback. The
+selected process is identified by executable path, PID, and creation timestamp to avoid PID-reuse
+mistakes. Protected/DRM audio may be silent/unavailable; Voxen reports diagnostics rather than
+bypassing protection. Captured audio stays in memory (bounded 30 s ring buffer, no audio spooling
+to disk) and is processed locally by Silero VAD and NeMo-Speech.cpp.
 
-- microphone capture,
-- system-wide/default-device loopback,
-- virtual audio cable capture,
-- automatic switching to another application.
+## English / Simplified Chinese UI support
 
-Applications are identified by executable path, PID, and process creation timestamp so PID reuse
-is not mistaken for the original target. When Windows reports an output-device change, Voxen probes
-whether current Process Loopback capture remains valid and rebuilds only when needed, with bounded
-retries and explicit states. Protected/DRM audio may be silent or unavailable; Voxen reports
-silence/diagnostics rather than bypassing protection.
+- Interface languages: English (`en-US`, default) and Simplified Chinese (`zh-CN`), selectable in
+  Settings → General or Quick Panel; applies immediately and persists.
+- Main window, Quick Panel, floating subtitles, tray menu/tooltips, notifications, dialogs, and
+  error messages follow the selected UI language.
+- Speech recognition remains **English only**; recognized English transcripts are stored/displayed
+  unchanged and are never translated by localization.
 
-Audio is processed locally: 48 kHz input is downmixed/resampled to 16 kHz mono float32, bounded in a
-30 s in-memory ring buffer (no disk audio spooling), segmented by Silero VAD, and streamed in
-160 ms chunks to the local ASR engine.
+## Local processing and privacy
 
-## Language support
+- No Voxen accounts, telemetry, analytics, crash upload, cloud ASR, or automatic upload.
+- Audio is processed locally in memory and is not written to disk by live capture.
+- Local data (default `%APPDATA%\com.voxen.desktop\`): settings, SQLite transcript/session/vocabulary
+  database, downloaded models, optional per-user runtime copy. See
+  [docs/PRIVACY_AND_DATA_POLICY.md](docs/PRIVACY_AND_DATA_POLICY.md).
+- Network use: user-initiated model downloads (HTTPS via configured public model hosts) and
+  license/source links opened in the browser; WebView2 bootstrap by the installer if WebView2 is
+  missing. There is no automatic updater in v0.1.1.
+- Exports (TXT/SRT/VTT/JSON) and database edits remain local on the user's machine.
 
-- **Speech recognition language:** English only (Nemotron Streaming EN 0.6B).
-- **Interface languages:** English (`en-US`, default) and Simplified Chinese (`zh-CN`), selectable
-  in Settings → General or Quick Panel, persisted locally, and synchronized live across windows,
-  tray tooltips/menus, notifications, and dialogs.
-- Recognized English transcripts are never translated or rewritten by localization.
+## CUDA and CPU modes
 
-## Technical architecture
-
-- **Desktop shell:** Tauri 2 with declarative `main`, `overlay`, and `quick-panel` windows.
-- **Frontend:** React 19, TypeScript 7, Vite 8, i18next/react-i18next, hand-built design tokens and
-  CSS (no external runtime assets).
-- **Backend:** Rust with Tauri commands/events, SQLite (`rusqlite` bundled) WAL + FTS5, serde DTOs,
-  and Windows APIs via the `windows` crate.
-- **ASR:** Rust dynamic FFI (`libloading`) to NeMo-Speech.cpp v0.3.1 C ABI on a dedicated worker
-  thread; cached runtime library prevents ggml reload crashes across unload/load.
-- **VAD:** Silero VAD v5 ONNX on CPU through ONNX Runtime (`ort` dynamic loading); bundled small
-  model + DLL resources.
-- **Audio pipeline:** capture thread → bounded ring buffer → processing/VAD → bounded ASR queue;
-  persistence runs on a dedicated worker so capture/ASR threads never block on database I/O.
-- **Recovery:** capture supervisor preserves the ASR live job/session across device-change rebuilds;
-  target exit and fatal errors finalize sessions explicitly.
-- **Release packaging:** Tauri NSIS per-user installer; release workflow stages/verifies the
-  NeMo-Speech.cpp runtime, Silero VAD and ONNX Runtime resources, and builds on `windows-latest`.
-
-See [Architecture](docs/ARCHITECTURE.md) and the [Development reports](docs/development/).
-
-## Privacy and local processing
-
-Voxen is local-first:
-
-- No Voxen account, telemetry, analytics, cloud ASR, or automatic upload.
-- Audio is processed in memory and is not written to disk by Voxen.
-- Transcripts, settings, vocabulary, and models are stored locally under the per-user app config
-  and data directories (`%APPDATA%\com.voxen.desktop\` by default).
-- Model downloads are explicit user actions from configured public model hosts; checksums are
-  verified locally.
-- Floating subtitle and Quick Panel windows read local backend state only.
-
-Read the full [Privacy and Data Policy](docs/PRIVACY_AND_DATA_POLICY.md).
-
-## Dependencies and licenses
-
-Third-party components have their own licenses, independent of any license chosen for Voxen's own
-source code:
-
-- **NeMo-Speech.cpp v0.3.1** — Apache-2.0 (with bundled third-party notices); CUDA runtime/cuBLAS
-  libraries included under NVIDIA's CUDA Toolkit EULA redistribution terms. The release installer
-  includes the upstream `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, and CUDA EULA texts.
-- **Silero VAD v5 ONNX model** — MIT, bundled at `src-tauri/resources/vad/`.
-- **ONNX Runtime 1.28.2** — MIT, bundled at `src-tauri/resources/onnxruntime/`.
-- **Nemotron Speech Streaming EN 0.6B** — NVIDIA Open Model License, downloaded separately (not
-  bundled).
-- **Parakeet TDT 0.6B v3** — CC-BY-4.0, optional registered download (inference not implemented).
-- **Tauri 2 / React / Vite / TypeScript / Rust crates** — permissive open-source licenses; exact
-  versions in `package-lock.json` and `src-tauri/Cargo.lock`.
-
-See [Dependency Manifest](docs/DEPENDENCY_MANIFEST.md) and
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for sources, versions, hashes, redistribution
-terms, and validation status.
-
-### Project license status
-
-**Voxen's own application source currently has no selected software license and no `LICENSE` file
-has been created.** Do not assume the repository is open source until the project owner chooses and
-commits a license. Common options include MIT, Apache-2.0, GPL-3.0, or a proprietary/all-rights-
-reserved notice; the choice affects source redistribution obligations and patent terms but does not
-override third-party licenses above. The decision is intentionally left to the project owner.
+- **Auto / CUDA:** default automatic selection uses CUDA when a compatible NVIDIA GPU/driver is
+  detected; CUDA initialization is reported truthfully only after native NeMo-Speech.cpp CUDA
+  initialization succeeds. Verified on RTX 4060 Ti 8 GB / driver 616.92 with compute RTF 0.0802,
+  first-text 490 ms, finalization 12 ms, RSS ~569 MB on the Phase 9 fixture.
+- **CPU:** explicit CPU fallback works without an NVIDIA GPU (verified on reference machine:
+  compute RTF 0.2775, first-text 520 ms, finalization 115 ms, RSS ~1,082 MB). CPU mode is slower;
+  low-end CPU performance is not tested.
+- Backend can be selected in Settings → Recognition (Auto / CUDA / CPU); CUDA mode requires a
+  compatible NVIDIA driver.
 
 ## Known limitations
 
-- **Windows-only initial release** — macOS/Linux are not implemented or supported.
-- **English ASR only** — the interface localizes to zh-CN, but recognition remains English.
-- **No microphone/system-wide capture** — only a selected application process tree; no fallback.
-- **No audio disk spooling** — a bounded in-memory ring buffer is used; overflow is reported.
-- **Parakeet inference not implemented** — it is registered/downloadable only.
-- **No native vocabulary biasing** — the NeMo-Speech.cpp v0.3.1 C ABI exposes no hotword API;
-  vocabulary is conservative post-processing on final text only.
+- **Windows-only; Windows 11 x64 verified.** macOS/Linux/ARM64 not supported; Windows 10 untested.
+- **English ASR only** — interface localization to zh-CN does not translate speech/transcripts.
+- **No microphone / system-wide capture / fallback** — only selected application process tree.
+- **No audio disk spooling** — bounded in-memory ring buffer; overflow is reported.
+- **Parakeet inference not implemented** — registered/downloadable only.
+- **No native vocabulary biasing** — conservative final-text post-processing only.
 - **No speaker diarization, summaries, online translation, subtitle translation, or automatic
   video playback control.**
-- **Overlay background blur not implemented** — transparent WebView2 windows do not reliably
-  composite Windows desktop backdrop blur; use background/window opacity instead.
-- **Protected/DRM audio** may be silent or unavailable through process loopback; reported through
-  diagnostics rather than bypassed.
-- **Unsigned installer / pending clean-machine validation** — see Installation notes.
-- **Hardware-dependent CUDA/audio integration tests** are `#[ignore]`d and require an NVIDIA GPU
-  plus Windows audio endpoints; hosted GitHub CI reports them as skipped, not passed.
+- **Overlay background blur not implemented** — transparent WebView2 does not reliably composite
+  desktop backdrop blur; use background/window opacity.
+- **Protected/DRM audio** may be silent/unavailable via process loopback.
+- **Browser process-tree scope:** multiple tabs/apps sharing the same browser process tree may be
+  captured together; single-tab isolation within one browser process tree is not possible.
+- **Unsigned installer:** SmartScreen warnings and possible Smart App Control block; clean Windows
+  VM installation not validated; MSVC runtime redistribution confirmation pending; CUDA EULA legal
+  review recommended. See `docs/CODE_SIGNING_AND_SMARTSCREEN.md`, `docs/DEPENDENCY_MANIFEST.md`,
+  `docs/LICENSE_AUDIT.md`.
+- **Phase 9 hardware validation:** all 13 ignored hardware tests passed on the reference machine
+  (with locally synthesized TTS speech fixtures) plus a Microsoft Edge capture/isolation check;
+  20 start/stop + overlay/Quick Panel cycles passed; a 30-minute continuous soak passed (1,801 s,
+  241-segment session completed, 0 backlog/dropped frames/packets/ASR queue drops, stable working
+  set ~627–629 MB) — see [docs/HARDWARE_VALIDATION_REPORT.md](docs/HARDWARE_VALIDATION_REPORT.md).
+  **Not tested in Phase 9:** VLC process-loopback, default-device/wired-headphone/Bluetooth
+  switching, alternate audio formats, 60-minute soak, clean Windows VM, low-spec GPUs/CPUs/RAM.
+- Hardware-dependent integration tests are `#[ignore]`d in normal CI and require NVIDIA/audio
+  hardware; hosted GitHub CI does not run them.
 
-## Development setup
+## Troubleshooting
 
-Prerequisites:
-
-- Windows 11 x64
-- Node.js 24+ and npm
-- Rust stable toolchain (`x86_64-pc-windows-msvc`, `rust-version = 1.92` in `src-tauri/Cargo.toml`)
-- Visual Studio Build Tools with **Desktop development with C++** and Windows SDK
-- Microsoft Edge WebView2 Runtime
-- NVIDIA GPU driver for CUDA testing (optional for CPU/tests)
-
-```powershell
-# Install exact frontend dependencies from the lockfile
-npm ci
-
-# Run the desktop app in development (Vite + Tauri)
-npm run tauri dev
-
-# Local NeMo runtime for development:
-#  - place the official v0.3.1 Windows x64 CUDA runtime in research/benchmark/tools/nemo-speech/...
-#    (ignored by Git), or
-#  - run scripts/install-nemo-runtime.ps1, or
-#  - set VOXEN_NEMO_RUNTIME_DIR.
-```
-
-## Building from source
-
-```powershell
-# Quality checks
-npm run test:scripts
-npm run version:check
-npm run typecheck
-npm run build
-cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path src-tauri/Cargo.toml
-powershell -ExecutionPolicy Bypass -File scripts/check.ps1
-
-# Release executable without installer (runtime not staged)
-npm run tauri build -- --no-bundle
-# Output: src-tauri\target\release\voxen.exe
-
-# Full Windows NSIS installer build (run after staging the verified runtime)
-pwsh -NoProfile -File scripts/stage-nemo-runtime.ps1
-npm run tauri build -- --bundles nsis
-pwsh -NoProfile -File scripts/verify-release.ps1 -Tag v0.1.0
-```
-
-The release workflow performs these exact steps when a version tag is pushed. See
-[Release Guide](docs/RELEASE_GUIDE.md) and [CI/CD Architecture](docs/CI_CD_ARCHITECTURE.md).
-
-## Roadmap
-
-Completed development history is preserved in [docs/development/](docs/development/). Near-term
-release-engineering and quality items:
-
-- Clean Windows VM installation validation and signed Windows releases.
-- Long-session/soak hardening and additional accessibility polish.
-- Optional Parakeet inference support behind the existing model registry.
-- Future platform exploration only after the Windows release is stable; macOS is not currently
-  supported.
-
-## Contributing
-
-Contributions are welcome once the repository license is selected. Until then, please open an issue
-to discuss changes before preparing a pull request. Follow these rules:
-
-- Keep ASR/capture/persistence behavior truthful; no simulated transcripts, fake metrics, or silent
-  source fallback.
-- Run `scripts/check.ps1` (or the full command list above) before submitting.
-- Never commit model weights, downloaded datasets, audio recordings, personal paths, secrets,
-  certificates, or signing keys.
-- Preserve existing phase reports, validation procedures, and license/third-party notices.
-- Follow the release process in [docs/RELEASE_GUIDE.md](docs/RELEASE_GUIDE.md); do not create or
-  force-move tags casually.
+- **“NeMo-Speech.cpp runtime not found” / missing DLLs:** ensure the installer was built/staged
+  with the runtime (`scripts/stage-nemo-runtime.ps1`), or
+  for development set `VOXEN_NEMO_RUNTIME_DIR` / run `scripts/install-nemo-runtime.ps1`. Check
+  Dashboard diagnostics for searched paths and missing DLLs.
+- **Model missing/corrupt:** Settings → Models / Model Manager → accept license, download or
+  Verify SHA-256, remove corrupt model and re-download.
+- **No applications listed:** start playback in the target app; Windows audio session must be
+  active; press Refresh. Protected/DRM or non-standard audio apps may not expose capturable
+  sessions.
+- **Saved source unavailable:** Voxen deliberately does not auto-switch; select a replacement in
+  Live Transcript/Quick Panel or restart the app.
+- **Floating subtitles:** if the overlay reports an initialization error, click **Retry** or hide
+  and reopen it from Live Transcript/Quick Panel/tray. Capture is not stopped by an overlay error.
+- **SmartScreen / Smart App Control blocks installer:** verify SHA-256 and official Releases source;
+  do not disable Windows security globally; see `docs/CODE_SIGNING_AND_SMARTSCREEN.md`.
+- **CUDA not initialized:** update/install a compatible NVIDIA driver; check Dashboard diagnostics;
+  use Recognition → CPU as a fallback.
+- **High CPU/slow CPU mode:** CPU inference is slower than CUDA; use a CUDA-capable GPU for
+  real-time use.
 
 ## License information
 
-- **Voxen application source:** no license selected yet; no `LICENSE` file is present. All rights
-  are reserved by default until the project owner chooses a license.
-- **Third-party components and models:** governed by their respective licenses documented in
-  [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and
-  [docs/DEPENDENCY_MANIFEST.md](docs/DEPENDENCY_MANIFEST.md).
-- Bundled upstream license texts are retained under `src-tauri/resources/`, `licenses/`, and (in
-  the release installer) `resources/nemo-speech/share/licenses/`.
+- **Voxen application source license:** **no license has been selected and no `LICENSE` file is
+  present.** All rights are reserved by default; do not assume the repository is open source. The
+  owner must choose a license (for example MIT, Apache-2.0, GPL-3.0, or proprietary); see
+  [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md) for a comparison. No license was chosen or created
+  automatically.
+- **Third-party components/models** are governed by their own licenses and notices — see
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and
+  [docs/DEPENDENCY_MANIFEST.md](docs/DEPENDENCY_MANIFEST.md). Bundled runtime license texts are in
+  the installer under `nemo-speech/share/licenses/nemo-speech/`, `vad/`, and `onnxruntime/`.
+- Project license status, CUDA EULA/MSVC redistribution, and clean-machine validation are open
+  release-readiness items documented in `docs/LICENSE_AUDIT.md`,
+  `docs/DEPENDENCY_MANIFEST.md`, and `docs/PHASE_9_REPORT.md`.
+
+## Third-party notices
+
+See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for Nemotron/Parakeet model licenses,
+NeMo-Speech.cpp/CUDA/EULA notices, Silero VAD, ONNX Runtime, Tauri/React/i18next/Rust crates, and
+other dependency attributions. Full audit tables and transitive dependency inventory are in
+[`docs/LICENSE_AUDIT.md`](docs/LICENSE_AUDIT.md) and
+[`docs/DEPENDENCY_MANIFEST.md`](docs/DEPENDENCY_MANIFEST.md).
+
+## GitHub Releases download
+
+Official downloads and SHA-256 checksums are published only on the repository Releases page:
+
+**https://github.com/HITgyh/Voxen/releases**
+
+Each release is produced by the tag-triggered Windows GitHub Actions workflow for the exact tagged
+commit (NSIS x64 installer + `SHA256SUMS.txt`). No model weights are included in release assets.
 
 ## Documentation
 
@@ -366,10 +348,13 @@ to discuss changes before preparing a pull request. Follow these rules:
 - [Installation Guide](docs/INSTALLATION_GUIDE.md)
 - [User Guide](docs/USER_GUIDE.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Hardware Requirements](docs/HARDWARE_REQUIREMENTS.md)
+- [Hardware Validation Report](docs/HARDWARE_VALIDATION_REPORT.md)
 - [Dependency Manifest](docs/DEPENDENCY_MANIFEST.md)
+- [License Audit](docs/LICENSE_AUDIT.md)
+- [Code Signing and SmartScreen](docs/CODE_SIGNING_AND_SMARTSCREEN.md)
 - [Privacy and Data Policy](docs/PRIVACY_AND_DATA_POLICY.md)
-- [GitHub Setup](docs/GITHUB_SETUP.md)
 - [Release Guide](docs/RELEASE_GUIDE.md)
+- [GitHub Setup](docs/GITHUB_SETUP.md)
 - [CI/CD Architecture](docs/CI_CD_ARCHITECTURE.md)
-- [GitHub Release Setup Report](docs/GITHUB_RELEASE_SETUP_REPORT.md)
-- [Development reports](docs/development/)
+- [Phase 9 Report](docs/PHASE_9_REPORT.md)
