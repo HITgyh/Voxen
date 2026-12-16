@@ -278,3 +278,132 @@ Then open GitHub → **Actions** → **Windows Release** to inspect the tag-trig
 If `origin` already exists, inspect it with `git remote -v` before changing it; never force-push.
 For later releases use `npm run version:set -- 0.2.0`, commit/push `master`, then `git tag v0.2.0`
 and `git push origin v0.2.0` (see `docs/GITHUB_SETUP.md` and `docs/RELEASE_GUIDE.md`).
+
+---
+
+## 13. Follow-up fix — GitHub Release existence detection for `v0.1.0` retry
+
+### Root cause
+
+The first `v0.1.0` GitHub Actions release run failed at the step
+`Fail clearly if a release already exists for this tag`, before `npm ci` or Windows compilation,
+even though manual inspection confirmed the repository had no published GitHub Release and no draft
+release for `v0.1.0`.
+
+The original step used:
+
+```powershell
+$ErrorActionPreference = "Stop"
+$tag = "${{ github.ref_name }}"
+gh release view $tag --repo $env:GH_REPO --json tagName,isDraft *> $null
+if ($LASTEXITCODE -eq 0) {
+    throw "A GitHub Release already exists for tag $tag. ..."
+}
+```
+
+Problems with this approach:
+
+- `gh release view` returns a nonzero exit code when the release does not exist, but also returns
+  nonzero for authentication/permission/API/network failures; the workflow treated every nonzero
+  result as "no release" and only handled exit code 0.
+- All command output was discarded (`*> $null`), so an actual GitHub CLI/API error could not be
+  diagnosed.
+- `$ErrorActionPreference = "Stop"` combined with PowerShell native-command stderr/exit handling
+  can terminate the script before the intended `$LASTEXITCODE` branch is applied; the failure was
+  therefore surfaced as a terminating step error rather than a clean absent-release continuation.
+- The probe queried a single release view by tag rather than listing the repository's Releases and
+  matching the exact tag, making the absent-vs-error distinction unreliable.
+
+### Exact changes
+
+1. **`.github/workflows/release.yml`** — only the existing-release step was changed:
+   - The step now invokes `scripts/check-release-exists.ps1` with `GH_REPO` and `GH_TAG` from the
+     workflow event and `GH_TOKEN: ${{ github.token }}`:
+     `pwsh -NoProfile -File scripts/check-release-exists.ps1 -Repository "$env:GH_REPO" -Tag "$env:GH_TAG"`.
+   - Tag validation, exact tagged commit checkout, version checks, NSIS build/runtime staging,
+     installer verification, SHA-256 generation, draft create/upload/publish sequence, and failure
+     cleanup were **not modified**.
+2. **`scripts/check-release-exists.ps1`** (new) — reliable release existence probe:
+   - Runs exactly `gh release list --repo <repository> --limit 1000 --json tagName,isDraft`
+     (GitHub Releases API only; never queries Git tags).
+   - Runs as an isolated child process (`System.Diagnostics.Process`), capturing stdout, stderr,
+     and exit code separately. This avoids PowerShell 5.1/7 native-command error/exit-code
+     inconsistencies; the exit code is inspected explicitly before parsing.
+   - If the command fails (nonzero exit, launch failure), prints the actual stdout/stderr and exits
+     nonzero with a clear API-failure message; never misclassifies an API error as an absent release.
+   - Parses JSON with `ConvertFrom-Json`; reports malformed/empty output as an error rather than
+     absence.
+   - Matches exact `tagName` using ordinal case-sensitive comparison
+     (`[string]::Equals(..., [System.StringComparison]::Ordinal)`).
+   - Missing release exits `0` and logs the count checked so the build continues.
+   - Matching draft or published release with the exact tag fails clearly with the release state
+     (`draft`/`published`) and refuses to overwrite/upload duplicate assets.
+3. **`scripts/check-release-exists.test.mjs`** (new automated tests, picked up by existing
+   `npm run test:scripts` via `node --test scripts/*.test.mjs`) — mocks `gh` locally; no real
+   GitHub API calls:
+   - Case A: empty release list → success for `v0.1.0`, build continues.
+   - Case B: matching draft release (`isDraft: true`) → fails clearly with draft duplicate error.
+   - Case C: matching published release (`isDraft: false`) → fails clearly; never overwritten.
+   - Case D: other tags / case-mismatched tag / different repository scope (`--repo` verified) do
+     not conflict.
+   - Case E: API/auth failure (exit 1 + stderr) → stops, reports actual API error output, not
+     misclassified as absent/duplicate.
+   - Additional safety tests: stdout+stderr both preserved on failure; malformed JSON fails with
+     output; empty output with exit 0 fails and is not treated as absent.
+4. **`docs/GITHUB_RELEASE_SETUP_REPORT.md`** — this follow-up section added.
+
+### Test results
+
+| Check | Result |
+|---|---|
+| `npm run test:scripts` | **14 passed, 0 failed** (8 release-existence tests + 6 existing version-sync tests) |
+| `npm run typecheck` | Pass |
+| `npm run build` | Pass |
+| `cargo fmt --all -- --check` (in `src-tauri/`) | Pass |
+| `cargo clippy --all-targets -- -D warnings` (in `src-tauri/`) | Pass (0 warnings) |
+| `cargo test` (in `src-tauri/`) | **153 passed, 0 failed, 13 ignored** (hardware-dependent tests not run) |
+| `release.yml` / `ci-windows.yml` YAML parse | Valid |
+| Real GitHub Actions rerun | **Pending** — requires the user to push the local fix commit and trigger the tag workflow; not yet observed on GitHub |
+
+### Remaining limitations
+
+- The real `v0.1.0` release workflow has not been re-run on GitHub yet; verification is local/mocked
+  until the user retries it.
+- `--limit 1000` matches the requested query; if the repository ever has more than 1000 newer
+  releases and an older tag falls outside that window, a future iteration may need pagination.
+- Existing release-safety limits remain: unsigned installer / SmartScreen notice, clean-Windows-VM
+  validation pending, project LICENSE selection pending, CUDA/VC++ redistribution legal review
+  recommended, hardware-dependent tests ignored on hosted CI.
+
+### Exact retry procedure for the user (`v0.1.0`)
+
+The existing `v0.1.0` tag currently points to `4ef78f1` (the initial commit containing the old
+workflow). GitHub Actions runs the workflow file from the tagged commit, so pushing only `master`
+will not rerun `v0.1.0` with the fixed workflow. No push, tag deletion, tag recreation, or release
+creation was performed by this task.
+
+After inspecting the local fix commit on `master` (message: `Fix GitHub release existence check`),
+run from the repository root:
+
+```bash
+# 1. Verify local state and inspect the fix commit hash
+git status
+git log --oneline -3
+git rev-parse HEAD
+
+# 2. Upload the fix commit to master
+git push origin master
+
+# 3. Move the existing v0.1.0 tag to the fix commit (no release exists yet;
+#    this only updates the workflow/commit used for the retry)
+git tag -f v0.1.0 <FIX_COMMIT_SHA>
+git push --force origin refs/tags/v0.1.0
+
+# 4. Confirm the new run with the same tag
+gh run list --workflow release.yml --limit 3
+```
+
+If you prefer not to move the existing tag, an alternative is to publish a new patch version
+(`npm run version:set -- 0.1.1`, commit, push `master`, `git tag v0.1.1`,
+`git push origin v0.1.1`). Do not overwrite a published GitHub Release; none existed for `v0.1.0`
+at the time of the failed run.

@@ -66,13 +66,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          GH_TAG: ${{ github.ref_name }}
         run: |
-          $ErrorActionPreference = "Stop"
-          $tag = "${{ github.ref_name }}"
-          gh release view $tag --repo $env:GH_REPO --json tagName,isDraft *> $null
-          if ($LASTEXITCODE -eq 0) {
-            throw "A GitHub Release already exists for tag $tag. Refusing to overwrite or upload duplicate assets; delete the existing release manually before retrying."
-          }
+          pwsh -NoProfile -File scripts/check-release-exists.ps1 -Repository "$env:GH_REPO" -Tag "$env:GH_TAG"
 
       - name: Install frontend dependencies
         run: npm ci
