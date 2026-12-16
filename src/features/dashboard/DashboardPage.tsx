@@ -14,8 +14,11 @@ import {
   formatDecimal,
   formatDurationMs,
   formatLatencyMs,
-  modelSelectionId,
 } from "../../services/format";
+import {
+  isModelLicenseAccepted,
+  routedModelForSettings,
+} from "../../services/recognitionLanguages";
 import {
   getActiveSession,
   getCaptureStatus,
@@ -145,11 +148,7 @@ export function DashboardPage() {
   const store = useAppStore();
   const { appInfo, environment, backendStatus, settings, storageInfo, models, sessions } = store;
 
-  const selectedModelId = models
-    ? modelSelectionId(settings?.model.selection ?? "auto", models.defaultModelId)
-    : null;
-  const selectedModel =
-    models?.models.find((model) => model.id === selectedModelId) ?? models?.models[0];
+  const selectedModel = routedModelForSettings(models, settings?.recognitionLanguage);
 
   const engine = useAsrEngine({
     modelId: selectedModel?.id ?? null,
@@ -242,10 +241,7 @@ export function DashboardPage() {
   const captureRunning = RUNNING_STATES.includes(captureState);
   const captureErrorState = ["error", "reconnect_failed", "target_process_exited"].includes(captureState);
   const gpu = environment.gpus[0];
-  const licenseAccepted =
-    !selectedModel.license.includes("NVIDIA Open Model License") ||
-    settings.onboarding.acceptedModelIds.includes(selectedModel.id) ||
-    settings.onboarding.modelNoticeAccepted;
+  const licenseAccepted = isModelLicenseAccepted(selectedModel, settings);
   const modelStatus = !selectedModel.inferenceSupported
     ? t("dashboard.v2.modelUnsupported")
     : !selectedModel.installed
@@ -334,8 +330,8 @@ export function DashboardPage() {
       Boolean(engine.status?.activeSessionId) ||
       engine.busyAction === "start");
   const wavStartDisabledReason =
-    selectedModel.id !== models.defaultModelId
-      ? t("live.onlyNemotronInference")
+    !selectedModel.inferenceSupported
+      ? t("live.modelUnsupportedInference")
       : !selectedModel.installed
         ? t("live.downloadVerifyFirst")
         : !licenseAccepted
@@ -703,7 +699,7 @@ export function DashboardPage() {
                   onClick={() => void engine.loadModel()}
                   loading={engine.busyAction === "load"}
                   disabled={
-                    selectedModel.id !== models.defaultModelId ||
+                    !selectedModel.inferenceSupported ||
                     !selectedModel.installed ||
                     !licenseAccepted ||
                     engineWorking ||

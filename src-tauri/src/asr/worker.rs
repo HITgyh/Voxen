@@ -12,7 +12,9 @@ use crate::asr::runtime::{locate_runtime, verify_runtime_files};
 use crate::asr::types::{AsrErrorInfo, AsrMetrics, AsrState, AsrStatus, LiveAsrMetrics};
 use crate::error::AppError;
 use crate::events::SharedEventSink;
+use crate::models::model_supports_inference;
 use crate::models::verify::verify_model_file;
+#[cfg(test)]
 use crate::models::PRIMARY_MODEL_ID;
 use crate::paths::AppPaths;
 use crate::platform::{gpu_memory_used_mb, process_rss_mb};
@@ -38,6 +40,7 @@ pub struct WavJob {
     pub samples: Vec<f32>,
     pub sample_rate: u32,
     pub model: ModelLoadSpec,
+    pub recognition_language: String,
     pub backend: BackendPreference,
     pub device_index: u32,
     pub realtime_paced: bool,
@@ -99,6 +102,7 @@ pub struct LiveJob {
     pub session_id: String,
     pub stream_id: String,
     pub model: ModelLoadSpec,
+    pub recognition_language: String,
     pub backend: BackendPreference,
     pub device_index: u32,
     pub rx: Receiver<LiveAudioInput>,
@@ -383,9 +387,9 @@ impl AsrManager {
         backend: BackendPreference,
         device_index: u32,
     ) -> Result<oneshot::Receiver<Result<AsrStatus, AppError>>, AppError> {
-        if spec.model_id != PRIMARY_MODEL_ID {
+        if !model_supports_inference(&spec.model_id) {
             return Err(AppError::unsupported(format!(
-                "This build only implements inference for {PRIMARY_MODEL_ID}; '{}' remains registered but cannot be loaded yet.",
+                "Inference is not implemented for '{}' in this build.",
                 spec.model_id
             )));
         }
@@ -423,9 +427,10 @@ impl AsrManager {
         &self,
         job: WavJob,
     ) -> Result<oneshot::Receiver<Result<(), AppError>>, AppError> {
-        if job.model.model_id != PRIMARY_MODEL_ID {
+        if !model_supports_inference(&job.model.model_id) {
             return Err(AppError::unsupported(format!(
-                "This build only implements inference for {PRIMARY_MODEL_ID}."
+                "Inference is not implemented for '{}' in this build.",
+                job.model.model_id
             )));
         }
         self.try_acquire_busy()?;
@@ -444,9 +449,10 @@ impl AsrManager {
         &self,
         job: LiveJob,
     ) -> Result<oneshot::Receiver<Result<(), AppError>>, AppError> {
-        if job.model.model_id != PRIMARY_MODEL_ID {
+        if !model_supports_inference(&job.model.model_id) {
             return Err(AppError::unsupported(format!(
-                "Phase 3 live capture only implements inference for {PRIMARY_MODEL_ID}."
+                "Inference is not implemented for '{}' in this build.",
+                job.model.model_id
             )));
         }
         self.try_acquire_busy()?;
@@ -812,10 +818,15 @@ impl Worker {
         let sample_rate = job.sample_rate.max(1) as u64;
         let audio_duration_ms = (job.samples.len() as u64 * 1000) / sample_rate;
         let chunk_samples = (16_000usize * CHUNK_MS as usize) / 1000;
-        let mut transcript = TranscriptSession::new(
+        let mut transcript = TranscriptSession::with_recognition_language(
             job.session_id.clone(),
             job.stream_id.clone(),
             job.model.model_id.clone(),
+            job.recognition_language.clone(),
+        );
+        let language_prompt = crate::language::runtime_language_prompt(
+            &job.model.model_id,
+            &job.recognition_language,
         );
         let mut counters = StreamCounters::new();
         let mut cancelled = false;
@@ -830,7 +841,7 @@ impl Worker {
                 break 'job Err(AppError::internal("ASR engine was not loaded."));
             };
             let open_start = Instant::now();
-            let stream = match loaded.recognizer.start_stream(true) {
+            let stream = match loaded.recognizer.start_stream(true, language_prompt) {
                 Ok(stream) => stream,
                 Err(error) => break 'job Err(error),
             };
@@ -1042,11 +1053,14 @@ impl Worker {
             status.last_error = None;
         });
 
-        let mut transcript = TranscriptSession::new(
+        let mut transcript = TranscriptSession::with_recognition_language(
             job.session_id.clone(),
             job.stream_id.clone(),
             model_id.clone(),
+            job.recognition_language.clone(),
         );
+        let language_prompt =
+            crate::language::runtime_language_prompt(&model_id, &job.recognition_language);
         let mut totals = LiveTotals::default();
         let mut current: Option<LiveUtterance<'_>> = None;
         let recognizer = &loaded.recognizer;
@@ -1114,7 +1128,7 @@ impl Worker {
                             )?;
                         }
                         let open_start = Instant::now();
-                        let stream = recognizer.start_stream(true)?;
+                        let stream = recognizer.start_stream(true, language_prompt)?;
                         let stream_open_ms = open_start.elapsed().as_millis() as u64;
                         transcript.advance_timeline_to(start_ms);
                         let mut utterance = LiveUtterance {
@@ -1486,6 +1500,317 @@ mod tests {
         assert!(!manager.is_busy());
     }
 
+    #[test]
+    fn multilingual_model_is_accepted_for_loading_and_fails_only_on_missing_runtime() {
+        use crate::events::RecordingEventSink;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut paths = AppPaths::from_dirs(dir.path().join("config"), dir.path().join("data"));
+        paths.allow_dev_runtime_search = false;
+        let sink = Arc::new(RecordingEventSink::new());
+        let manager = AsrManager::new(
+            paths,
+            false,
+            BackendPreference::Auto,
+            Arc::clone(&sink) as SharedEventSink,
+        );
+        let spec = ModelLoadSpec {
+            model_id: crate::models::MULTILINGUAL_MODEL_ID.to_string(),
+            path: dir.path().join("multilingual.gguf"),
+            expected_size: 1,
+            expected_sha256: "0".repeat(64),
+            filename: "multilingual.gguf".to_string(),
+        };
+        let receiver = manager
+            .load_model(spec, BackendPreference::Auto, 0)
+            .expect("multilingual model id must be accepted by the manager");
+        let error = receiver
+            .blocking_recv()
+            .expect("reply")
+            .expect_err("runtime is intentionally missing");
+        assert_eq!(error.code, "runtime_not_found");
+        assert!(!manager.is_busy());
+    }
+
+    #[test]
+    #[ignore = "requires NeMo runtime + Nemotron 3.5 model + VOXEN_PHASE10_MANIFEST JSON"]
+    fn manual_multilingual_real_audio_matrix() {
+        use crate::audio::wav::read_mono_16k_wav;
+        use crate::events::RecordingEventSink;
+        use crate::models::{ModelRegistry, MULTILINGUAL_MODEL_ID};
+        use crate::transcript::TranscriptEvent;
+
+        let manifest_path = std::env::var("VOXEN_PHASE10_MANIFEST")
+            .expect("set VOXEN_PHASE10_MANIFEST to a JSON fixture manifest");
+        let multilingual_model_path = std::env::var("VOXEN_PHASE10_MODEL")
+            .expect("set VOXEN_PHASE10_MODEL to the multilingual GGUF path");
+        let english_model_path = std::env::var("VOXEN_PHASE10_EN_MODEL").ok();
+        let manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&manifest_path).expect("read manifest"))
+                .expect("parse manifest");
+        let cases = manifest["cases"].as_array().expect("manifest.cases array");
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = AppPaths::from_dirs(dir.path().join("config"), dir.path().join("data"));
+        paths.ensure_directories().expect("dirs");
+        let sink = Arc::new(RecordingEventSink::new());
+        let manager = AsrManager::new(
+            paths,
+            true,
+            BackendPreference::Auto,
+            Arc::clone(&sink) as SharedEventSink,
+        );
+        let registry = ModelRegistry::new(dir.path().join("models"));
+        let validation_db =
+            crate::storage::Database::open(&dir.path().join("phase10-validation.db"))
+                .expect("open validation database");
+
+        let mut results = Vec::new();
+        for (index, case) in cases.iter().enumerate() {
+            let id = case["id"].as_str().unwrap_or("case").to_string();
+            let language = case["language"]
+                .as_str()
+                .expect("case.language")
+                .to_string();
+            let wav_path = PathBuf::from(case["wav"].as_str().expect("case.wav"));
+            let backend = match case["backend"].as_str().unwrap_or("auto") {
+                "cpu" => BackendPreference::Cpu,
+                "cuda" => BackendPreference::Cuda,
+                _ => BackendPreference::Auto,
+            };
+            let realtime_paced = case["realtime_paced"].as_bool().unwrap_or(true);
+            // Default exercises real recognition-language routing. A manifest can
+            // override the model to probe a specific model id explicitly.
+            let routed_model_id = crate::language::model_id_for_recognition_language(&language);
+            let model_id = match case["model"].as_str().unwrap_or("route") {
+                "english" => crate::models::PRIMARY_MODEL_ID,
+                "multilingual" => MULTILINGUAL_MODEL_ID,
+                _ => routed_model_id,
+            };
+            let descriptor = registry
+                .descriptor(model_id)
+                .unwrap_or_else(|error| panic!("descriptor {model_id}: {}", error.message))
+                .clone();
+            let model_path = if model_id == crate::models::PRIMARY_MODEL_ID {
+                english_model_path
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("set VOXEN_PHASE10_EN_MODEL for English-model cases"))
+                    .clone()
+            } else {
+                multilingual_model_path.clone()
+            };
+            let spec = ModelLoadSpec {
+                model_id: descriptor.id.clone(),
+                path: PathBuf::from(&model_path),
+                expected_size: descriptor.size_bytes,
+                expected_sha256: descriptor.sha256.clone(),
+                filename: descriptor.filename.clone(),
+            };
+            let audio = read_mono_16k_wav(&wav_path)
+                .unwrap_or_else(|error| panic!("read {}: {error}", wav_path.display()));
+            let session_id = format!("phase10-{index}-{id}");
+            let stream_id = format!("phase10-stream-{index}");
+            let before_events = sink.transcripts.lock().unwrap().len();
+            let before_metrics = sink.metrics.lock().unwrap().len();
+            let before_errors = sink.errors.lock().unwrap().len();
+            let job = WavJob {
+                session_id: session_id.clone(),
+                stream_id: stream_id.clone(),
+                wav_path: wav_path.to_string_lossy().to_string(),
+                samples: audio.samples,
+                sample_rate: audio.sample_rate,
+                model: spec,
+                recognition_language: language.clone(),
+                backend,
+                device_index: 0,
+                realtime_paced,
+                cancel: manager.cancel_token(),
+            };
+            let ack = manager.start_wav(job).expect("start wav job");
+            ack.blocking_recv()
+                .expect("worker ack")
+                .expect("worker accepted job");
+            let mut waited_ms = 0u32;
+            while manager.is_busy() && waited_ms < 180_000 {
+                thread::sleep(Duration::from_millis(10));
+                waited_ms += 10;
+            }
+            assert!(
+                !manager.is_busy(),
+                "case {id} did not finish within 180 seconds"
+            );
+
+            let events: Vec<TranscriptEvent> = sink.transcripts.lock().unwrap()[before_events..]
+                .iter()
+                .filter(|event| event.session_id == session_id)
+                .cloned()
+                .collect();
+            let metrics = sink.metrics.lock().unwrap()[before_metrics..].to_vec();
+            let errors = sink.errors.lock().unwrap()[before_errors..].to_vec();
+            let finals: Vec<&TranscriptEvent> =
+                events.iter().filter(|event| event.is_final).collect();
+            let final_segments: Vec<String> =
+                finals.iter().map(|event| event.text.clone()).collect();
+            let partial_events = events.iter().filter(|event| !event.is_final).count();
+            let word_count: usize = finals
+                .iter()
+                .filter_map(|event| event.words.as_ref())
+                .map(Vec::len)
+                .sum();
+            let first_word_start_ms: Option<u64> = finals
+                .iter()
+                .filter_map(|event| event.words.as_ref())
+                .flat_map(|words| words.first())
+                .map(|word| word.start_ms)
+                .min();
+            let last_word_end_ms: Option<u64> = finals
+                .iter()
+                .filter_map(|event| event.words.as_ref())
+                .flat_map(|words| words.last())
+                .map(|word| word.end_ms)
+                .max();
+            let final_with_words = finals
+                .iter()
+                .filter(|event| event.words.as_ref().is_some_and(|words| !words.is_empty()))
+                .count();
+            let recognition_language = finals
+                .iter()
+                .find_map(|event| event.recognition_language.clone())
+                .or_else(|| {
+                    events
+                        .iter()
+                        .find_map(|event| event.recognition_language.clone())
+                });
+            let status = manager.status();
+            let last_metrics = metrics.last();
+
+            // Validate the real-audio transcript through the same SQLite
+            // persistence and export renderers used by History, including
+            // language metadata and Unicode text.
+            let started_at = crate::platform::now_ms() as i64;
+            validation_db
+                .create_session(&crate::storage::NewSessionRecord {
+                    id: session_id.clone(),
+                    title: format!("Phase 10 validation {id}"),
+                    source_application: Some("FLEURS validation".to_string()),
+                    source_process_id: None,
+                    source_executable: None,
+                    model_id: Some(model_id.to_string()),
+                    recognition_language: Some(language.clone()),
+                    engine_id: crate::storage::DEFAULT_ENGINE_ID.to_string(),
+                    started_at,
+                })
+                .expect("create validation session");
+            for event in &finals {
+                validation_db
+                    .insert_final_segment(event)
+                    .expect("persist final segment");
+            }
+            let detail = validation_db
+                .get_session_detail(&session_id)
+                .expect("session detail");
+            assert_eq!(detail.segments.len(), finals.len());
+            assert_eq!(
+                detail.session.recognition_language.as_deref(),
+                Some(language.as_str())
+            );
+            // Manual-only sessions must never populate detection metadata.
+            assert_eq!(detail.session.detected_language, None);
+            assert_eq!(detail.session.model_id.as_deref(), Some(model_id));
+            let exported_json = crate::export::render_json(&detail, started_at);
+            let parsed_export: serde_json::Value =
+                serde_json::from_str(&exported_json).expect("parse JSON export");
+            assert_eq!(parsed_export["session"]["modelId"], model_id);
+            assert_eq!(parsed_export["session"]["recognitionLanguage"], language);
+            assert!(parsed_export["session"].get("detectedLanguage").is_none());
+            assert_eq!(
+                parsed_export["segments"].as_array().map(Vec::len),
+                Some(finals.len())
+            );
+            let exported_txt =
+                crate::export::render_txt(&detail, &crate::export::ExportOptions::default());
+            let exported_srt = crate::export::render_srt(&detail);
+            let exported_vtt = crate::export::render_vtt(&detail);
+            assert!(exported_txt.contains(&format!("Recognition language: {language}")));
+            assert!(!exported_txt.contains("Detected language"));
+            assert!(exported_vtt.starts_with("WEBVTT\n\n"));
+            for event in &finals {
+                let text = event.text.trim();
+                if text.is_empty() {
+                    continue;
+                }
+                assert!(exported_txt.contains(text), "TXT missing {text}");
+                assert!(exported_srt.contains(text), "SRT missing {text}");
+                let escaped: String = text
+                    .chars()
+                    .map(|ch| match ch {
+                        '&' => "&amp;".to_string(),
+                        '<' => "&lt;".to_string(),
+                        '>' => "&gt;".to_string(),
+                        other => other.to_string(),
+                    })
+                    .collect();
+                assert!(exported_vtt.contains(&escaped), "VTT missing {text}");
+            }
+
+            results.push(serde_json::json!({
+                "id": id,
+                "language": language,
+                "routed_model_id": routed_model_id,
+                "used_model_id": model_id,
+                "backend_requested": format!("{backend:?}"),
+                "realtime_paced": realtime_paced,
+                "wav": wav_path.to_string_lossy(),
+                "recognition_language": recognition_language,
+                "reference": case["reference"],
+                "final_segments": final_segments,
+                "final_text": final_segments.join(" "),
+                "final_events": finals.len(),
+                "partial_events": partial_events,
+                "word_count": word_count,
+                "final_with_words": final_with_words,
+                "first_word_start_ms": first_word_start_ms,
+                "last_word_end_ms": last_word_end_ms,
+                "event_count": events.len(),
+                "metrics": last_metrics,
+                "active_backend": status.active_backend,
+                "status_model_id": status.model_id,
+                "load_time_ms": status.load_time_ms,
+                "model_load_ms": status.model_id.as_ref().and(status.load_time_ms),
+                "process_rss_mb": crate::platform::process_rss_mb(),
+                "gpu_memory_used_mb": crate::platform::gpu_memory_used_mb(),
+                "errors": errors,
+                "waited_ms": waited_ms,
+                "history_segments": detail.segments.len(),
+                "export_verified": true,
+            }));
+        }
+
+        let report = serde_json::json!({
+            "runtime_version": manager.status().runtime_version,
+            "model_id": MULTILINGUAL_MODEL_ID,
+            "model_path": multilingual_model_path,
+            "results": results,
+        });
+        if let Ok(out_path) = std::env::var("VOXEN_PHASE10_REPORT_OUT") {
+            std::fs::write(
+                &out_path,
+                serde_json::to_string_pretty(&report).expect("serialize report"),
+            )
+            .expect("write report");
+        }
+        eprintln!("{}", serde_json::to_string_pretty(&report).expect("report"));
+        for result in report["results"].as_array().expect("results") {
+            let text = result["final_text"].as_str().unwrap_or("");
+            assert!(
+                !text.trim().is_empty(),
+                "case {} produced no final transcript: errors={}",
+                result["id"],
+                result["errors"]
+            );
+        }
+        drop(manager);
+    }
+
     fn repo_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -1533,6 +1858,7 @@ mod tests {
             samples: audio.samples,
             sample_rate: audio.sample_rate,
             model: spec,
+            recognition_language: "en".to_string(),
             backend: preference,
             device_index: 0,
             realtime_paced: true,

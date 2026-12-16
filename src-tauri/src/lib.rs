@@ -6,6 +6,7 @@ mod error;
 mod events;
 mod export;
 mod i18n;
+mod language;
 mod models;
 mod overlay;
 mod paths;

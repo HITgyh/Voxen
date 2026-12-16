@@ -36,6 +36,12 @@ pub fn save_settings(
             "Stop transcription before changing the audio source. The current session will be finalized safely first.",
         ));
     }
+    if recognition_language_change_blocked(&current, &settings, capture_active) {
+        return Err(AppError::new(
+            "language_change_while_capturing",
+            "Stop transcription before changing the recognition language. The current session keeps its language and model; the new selection will apply to the next session.",
+        ));
+    }
     settings.window = current.window;
     settings.startup.start_with_windows = current.startup.start_with_windows;
 
@@ -55,7 +61,16 @@ pub fn save_settings(
 
 #[tauri::command]
 pub fn reset_settings(app: AppHandle, state: State<'_, AppState>) -> Result<AppSettings, AppError> {
-    let previous_language = state.settings_snapshot().language;
+    let current_settings = state.settings_snapshot();
+    if (state.capture.is_active() || state.sessions.get_active_session().is_some())
+        && current_settings.recognition_language != crate::language::DEFAULT_RECOGNITION_LANGUAGE
+    {
+        return Err(AppError::new(
+            "language_change_while_capturing",
+            "Stop transcription before resetting recognition settings. The current session keeps its language and model.",
+        ));
+    }
+    let previous_language = current_settings.language;
     let saved = state.modify_settings(|current| *current = AppSettings::default())?;
     state.refresh_vocabulary_runtime();
     crate::overlay::notify_settings_changed(&app, &saved);
@@ -75,6 +90,16 @@ pub(crate) fn audio_source_selection_changed(before: &AppSettings, after: &AppSe
     before.audio.mode != after.audio.mode
         || before.audio.application_id != after.audio.application_id
         || before.audio.device_id != after.audio.device_id
+}
+
+/// Recognition language/model changes are unsafe during an active recording.
+/// The UI disables the selector; the backend remains authoritative.
+pub(crate) fn recognition_language_change_blocked(
+    before: &AppSettings,
+    after: &AppSettings,
+    capture_active: bool,
+) -> bool {
+    capture_active && before.recognition_language != after.recognition_language
 }
 
 /// Navigate the main window to a specific Settings section (used by the
@@ -137,5 +162,22 @@ mod tests {
         let mut mode_changed = base.clone();
         mode_changed.audio.mode = crate::settings::AudioMode::Device;
         assert!(audio_source_selection_changed(&base, &mode_changed));
+    }
+
+    #[test]
+    fn recognition_language_change_is_only_blocked_while_capturing() {
+        let before = AppSettings::default();
+        let mut after = before.clone();
+        after.recognition_language = "zh-CN".to_string();
+        assert!(!recognition_language_change_blocked(&before, &after, false));
+        assert!(recognition_language_change_blocked(&before, &after, true));
+        // Changing only the interface locale is never a recognition-language change.
+        let mut interface_only = before.clone();
+        interface_only.language = "zh-CN".to_string();
+        assert!(!recognition_language_change_blocked(
+            &before,
+            &interface_only,
+            true
+        ));
     }
 }

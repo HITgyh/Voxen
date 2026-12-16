@@ -38,6 +38,7 @@ pub struct SessionEvent {
     pub source_process_id: Option<i64>,
     pub source_executable: Option<String>,
     pub model_id: Option<String>,
+    pub recognition_language: Option<String>,
     pub engine_id: Option<String>,
     pub saving: bool,
     pub persistence_error: Option<String>,
@@ -60,6 +61,7 @@ impl SessionEvent {
             source_process_id: summary.source_process_id,
             source_executable: summary.source_executable.clone(),
             model_id: summary.model_id.clone(),
+            recognition_language: summary.recognition_language.clone(),
             engine_id: summary.engine_id.clone(),
             saving,
             persistence_error,
@@ -557,6 +559,7 @@ mod tests {
             confidence: None,
             engine: "nemo-speech".to_string(),
             model_id: "nemotron".to_string(),
+            recognition_language: Some("en".to_string()),
             source: "native".to_string(),
             emitted_at_ms: 1_700_000_000_000 + index as u64,
         }
@@ -570,6 +573,7 @@ mod tests {
             source_process_id: Some(1234),
             source_executable: Some("C:\\Chrome\\chrome.exe".to_string()),
             model_id: Some("nemotron".to_string()),
+            recognition_language: Some("en".to_string()),
             engine_id: crate::storage::DEFAULT_ENGINE_ID.to_string(),
             started_at: 10_000,
         }

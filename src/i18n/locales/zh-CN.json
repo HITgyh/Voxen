@@ -44,7 +44,7 @@
     "capture_busy": "已有实时捕获会话正在运行。请先停止后再开始新的会话。",
     "engine_busy": "ASR 引擎正忙。请等待当前操作完成或停止转录。",
     "model_in_use": "请先卸载 ASR 模型再删除。",
-    "model_not_installed": "模型文件尚未安装。请在“设置 → 模型”中下载。",
+    "model_not_installed": "所选识别语言所需的模型尚未安装。请打开“设置 > 模型”（模型管理）下载；Voxen 不会回退到其他模型。",
     "license_not_accepted": "请先查看并接受模型许可协议，再下载或加载该模型。",
     "unsupported_audio_mode": "Voxen 仅捕获所选应用的进程树，不使用系统输出回环或麦克风捕获。",
     "no_confirmed_source": "尚未选择应用音源。请在“实时转录”或快捷面板中选择应用。",
@@ -64,7 +64,8 @@
     "settings_error": "无法保存设置。",
     "internal_error": "发生内部错误。",
     "asr_stop_timeout": "语音识别未能及时停止。",
-    "source_change_while_capturing": "更改音频源前请先停止转录。当前会话会先安全保存。"
+    "source_change_while_capturing": "更改音频源前请先停止转录。当前会话会先安全保存。",
+    "language_change_while_capturing": "请先停止转录再更改识别语言。当前会话保持原语言与模型；新选择将应用于下一次会话。"
   },
   "navigation": {
     "dashboard": {
@@ -188,13 +189,14 @@
       "aria": "调整字幕窗口大小",
       "title": "拖动以调整字幕窗口大小"
     },
-    "close": "隐藏浮动字幕"
+    "close": "隐藏浮动字幕",
+    "previewLatest": "Voxen 将实时语音转换为清晰的本地字幕。"
   },
   "dashboard": {
     "eyebrow": "本地语音工作区",
     "titleLine1": "你的屏幕，",
     "titleLine2": "在本地完成转录。",
-    "heroCopy": "Voxen 将所选应用中的实时英语语音转换为此电脑上的准确字幕。无需上传云端、无需账户，也无需绕道聊天机器人。",
+    "heroCopy": "Voxen 将所选应用中的实时语音转换为此电脑上的准确字幕。无需上传云端、无需账户，也无需绕道聊天机器人。",
     "openLive": "打开实时转录",
     "reviewSettings": "查看设置",
     "phase6": "Phase 6 · 工作流程已就绪",
@@ -549,7 +551,8 @@
     "exportVersionOriginal": "原始 ASR 文本",
     "confirmDeleteSessionAria": "确认删除会话",
     "deleteConfirm": "确定删除此会话及其全部 {count} 个已保存片段吗？此操作无法撤销。",
-    "editText": "编辑文本"
+    "editText": "编辑文本",
+    "recognitionLanguage": "识别语言"
   },
   "settings": {
     "saved": "设置已保存到此电脑。",
@@ -590,19 +593,19 @@
       "title": "界面语言",
       "subtitle": "选择 Voxen 窗口、托盘菜单、对话框和通知使用的语言。",
       "label": "应用语言",
-      "hint": "仅更改界面语言。语音识别仍为英语，已识别的转录文本不会被更改或翻译。",
+      "hint": "仅限界面语言。不会更改识别语言，也绝不会翻译识别出的文本。",
       "applyHint": "保存后界面语言会立即切换，并同步到所有窗口、托盘和快捷面板。"
     },
     "recognition": {
       "eyebrow": "识别",
-      "title": "模型与推理",
-      "subtitle": "选择默认 ASR 模型与推理后端。下载、校验和加载控制位于“模型”分区。",
+      "title": "识别语言与推理",
+      "subtitle": "选择要识别的语音语言和推理后端。手动英语使用现有英语模型；简体中文、日语、德语、葡萄牙语、法语、西班牙语和韩语使用 Nemotron 3.5。请在模型管理中下载模型。",
       "language": "识别语言",
       "english": "英语",
-      "languageHint": "此版本的识别语言固定为英语，界面语言不会影响 ASR。",
+      "languageHint": "模型路由是显式的：英语使用 Nemotron Speech Streaming EN 0.6B；简体中文、日语、德语、葡萄牙语、法语、西班牙语和韩语使用 Nemotron 3.5 ASR Streaming 0.6B。转录保持原始语言，不进行翻译。",
       "model": "ASR 模型",
       "auto": "自动 — {name}",
-      "modelHint": "手动选择会依据模型注册表进行校验。",
+      "modelHint": "路由模型由识别语言决定。请在模型管理中下载、校验、加载或删除模型。",
       "runtime": "运行时",
       "license": "许可协议",
       "streaming": "流式",
@@ -614,7 +617,9 @@
       "backendCpu": "CPU",
       "backendCudaHint": "已检测到 CUDA 设备：{gpu}。仍可使用 CPU 回退。",
       "backendCpuHint": "未检测到 CUDA 设备。Voxen 将在可用时使用 CPU 推理。",
-      "autoOption": "自动"
+      "autoOption": "自动",
+      "routedModel": "路由模型",
+      "multilingualModelNote": "简体中文、日语、德语、葡萄牙语、法语、西班牙语和韩语需要在模型管理中下载 Nemotron 3.5 模型（约 707 MiB）并接受许可协议。"
     },
     "audio": {
       "eyebrow": "音频",
@@ -783,7 +788,7 @@
     "about": {
       "eyebrow": "关于",
       "title": "关于 Voxen",
-      "subtitle": "面向 Windows 应用的本地优先、ASR 优先英语转录工具。",
+      "subtitle": "面向 Windows 应用的本地优先、以 ASR 为核心的多语言转录工具。",
       "versionMeta": "版本 {version} · {platform} · {phase}",
       "localOnly": "仅限本地",
       "recognition": "识别",
@@ -843,7 +848,7 @@
     "checksumVerified": "校验和已验证",
     "checksumMismatch": "校验和不匹配",
     "verificationFailed": "校验失败：{detail}",
-    "otherLoaded": "当前已加载另一个模型。请先卸载后再加载此模型；活动会话绝不会被中断。",
+    "otherLoaded": "切换时将通过唯一的 ASR 工作线程加载所选模型。请先停止转录；活动会话绝不会被中断。",
     "loadedNotice": "已加载 {name}{backend}。",
     "unloadedNotice": "ASR 模型已卸载。",
     "licenseAcceptedNotice": "已接受 {name} 的许可协议。",
@@ -867,7 +872,9 @@
     "unloadFirstTitle": "请先卸载当前模型；活动会话绝不会被中断。",
     "loadDisabledNotSupported": "此版本尚未为此模型实现推理。",
     "stopRemoveTitle": "删除模型文件前请先停止转录。",
-    "acceptFirstTitle": "请先接受许可协议再下载"
+    "acceptFirstTitle": "请先接受许可协议再下载",
+    "activeForLanguage": "当前使用",
+    "activeForLanguageHint": "由当前识别语言自动选择。"
   },
   "vocab": {
     "eyebrow": "词汇",
@@ -968,7 +975,7 @@
     "followLatest": "跟随最新内容",
     "overlayNotice": "打开、隐藏、移动或重新设置浮动窗口绝不会停止音频捕获、VAD 或 ASR。关闭浮动窗口只会将其隐藏；可随时使用“隐藏浮动窗口”或在此恢复显示。",
     "liveCaptions": "实时字幕",
-    "englishTranscript": "英语转录",
+    "englishTranscript": "多语言实时转录",
     "provisional": "临时",
     "confirmed": "已确认",
     "audioFormatBadge": "16 kHz 单声道 float32",
@@ -1218,7 +1225,7 @@
       "stoppedTitle": "捕获已停止",
       "stoppedCopy": "请检查上方错误，然后使用所选音源重新开始监听。",
       "transcriptEyebrow": "实时字幕",
-      "transcriptTitle": "英语转录",
+      "transcriptTitle": "实时转录",
       "sourceChangedNotice": "更改音频源前请先停止监听。",
       "availableApplications": "可用应用",
       "selectedSource": "已选音源",
@@ -1228,7 +1235,8 @@
       "noApplicationsAvailable": "没有可用应用",
       "startPlaybackToDiscover": "请在应用中开始播放以发现音频源。",
       "previouslySelectedUnavailable": "之前选择的应用不可用"
-    }
+    },
+    "modelUnsupportedInference": "此版本尚未为此模型实现推理。"
   },
   "quickPanel": {
     "title": "Voxen 快捷面板",
@@ -1291,5 +1299,19 @@
       "settings": "打开设置",
       "language": "语言"
     }
+  },
+  "recognitionLanguage": {
+    "label": "识别语言",
+    "en": "英语",
+    "zh-CN": "简体中文",
+    "ja": "日语",
+    "de": "德语",
+    "pt": "葡萄牙语",
+    "fr": "法语",
+    "es": "西班牙语",
+    "ko": "韩语",
+    "appliesNextSession": "从下一次转录会话开始生效。",
+    "recordingLock": "请先停止转录再更改识别语言。当前会话保持原语言。",
+    "missingModel": "{language} 所需的模型（{model}）尚未安装或未接受许可协议。请打开模型管理下载或接受许可；Voxen 不会静默回退到其他模型。"
   }
 }

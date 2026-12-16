@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { localizeBackendError } from "../i18n/errors";
+import type { RecognitionLanguage } from "./recognitionLanguages";
 
 export type ThemePreference = "system" | "dark" | "light";
 export type AudioMode = "application" | "device" | "system";
@@ -106,6 +107,8 @@ export interface AppSettings {
   version: number;
   theme: ThemePreference;
   language: AppLanguage | string;
+  /** ASR recognition language, independent from the interface locale. */
+  recognitionLanguage: RecognitionLanguage | string;
   audio: AudioSettings;
   model: ModelSettings;
   inference: InferenceSettings;
@@ -196,6 +199,7 @@ export interface SessionSummary {
   endedAt: number | null;
   durationMs: number | null;
   modelId: string | null;
+  recognitionLanguage: string | null;
   engineId: string | null;
   status: SessionStatus;
   segmentCount: number;
@@ -351,6 +355,7 @@ export interface TranscriptEvent {
   confidence: number | null;
   engine: string;
   modelId: string;
+  recognitionLanguage: string | null;
   source: string;
   emittedAtMs: number;
 }
@@ -719,6 +724,7 @@ export interface SessionEvent {
   sourceProcessId: number | null;
   sourceExecutable: string | null;
   modelId: string | null;
+  recognitionLanguage: string | null;
   engineId: string | null;
   saving: boolean;
   persistenceError: string | null;

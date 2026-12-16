@@ -5,6 +5,7 @@ import { Icon } from "../../components/Icon";
 import { SegmentedControl } from "../../components/SegmentedControl";
 import { StatusPill } from "../../components/StatusPill";
 import { formatDurationMs } from "../../services/format";
+import { recognitionLanguageDisplayName } from "../../services/recognitionLanguages";
 import {
   addSessionTag,
   copyToClipboard,
@@ -600,6 +601,14 @@ export function TranscriptViewer({
           <div>
             <span>{t("history.model")}</span>
             <strong>{session.modelId ?? "—"}</strong>
+          </div>
+          <div>
+            <span>{t("transcriptViewer.recognitionLanguage")}</span>
+            <strong>
+              {session.recognitionLanguage
+                ? recognitionLanguageDisplayName(session.recognitionLanguage, t)
+                : "—"}
+            </strong>
           </div>
           <div>
             <span>{t("transcriptViewer.engine")}</span>

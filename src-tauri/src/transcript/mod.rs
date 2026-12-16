@@ -32,6 +32,10 @@ pub struct TranscriptEvent {
     pub confidence: Option<f32>,
     pub engine: String,
     pub model_id: String,
+    /// Manually selected recognition language active for this session
+    /// (`en`, `zh-CN`, …).
+    #[serde(default)]
+    pub recognition_language: Option<String>,
     pub source: String,
     pub emitted_at_ms: u64,
 }
@@ -58,6 +62,7 @@ pub struct TranscriptSession {
     pub stream_id: String,
     pub model_id: String,
     pub engine: String,
+    recognition_language: String,
     seq: u64,
     next_segment_index: u32,
     committed_end_ms: u64,
@@ -66,16 +71,33 @@ pub struct TranscriptSession {
 }
 
 impl TranscriptSession {
+    #[cfg(test)]
     pub fn new(
         session_id: impl Into<String>,
         stream_id: impl Into<String>,
         model_id: impl Into<String>,
     ) -> Self {
+        Self::with_recognition_language(
+            session_id,
+            stream_id,
+            model_id,
+            crate::language::DEFAULT_RECOGNITION_LANGUAGE,
+        )
+    }
+
+    pub fn with_recognition_language(
+        session_id: impl Into<String>,
+        stream_id: impl Into<String>,
+        model_id: impl Into<String>,
+        recognition_language: impl Into<String>,
+    ) -> Self {
+        let language: String = recognition_language.into();
         Self {
             session_id: session_id.into(),
             stream_id: stream_id.into(),
             model_id: model_id.into(),
             engine: ENGINE_NAME.to_string(),
+            recognition_language: crate::language::sanitize_recognition_language(&language),
             seq: 0,
             next_segment_index: 0,
             committed_end_ms: 0,
@@ -229,6 +251,7 @@ impl TranscriptSession {
             confidence: normalize_confidence(confidence),
             engine: self.engine.clone(),
             model_id: self.model_id.clone(),
+            recognition_language: Some(self.recognition_language.clone()),
             source: EVENT_SOURCE_NATIVE.to_string(),
             emitted_at_ms: now_ms(),
         };
@@ -259,6 +282,7 @@ impl TranscriptSession {
             confidence: normalize_confidence(confidence),
             engine: self.engine.clone(),
             model_id: self.model_id.clone(),
+            recognition_language: Some(self.recognition_language.clone()),
             source: EVENT_SOURCE_NATIVE.to_string(),
             emitted_at_ms: now_ms(),
         }
@@ -404,13 +428,44 @@ mod tests {
             "isFinal",
             "engine",
             "modelId",
+            "recognitionLanguage",
             "source",
         ] {
             assert!(value.get(key).is_some(), "missing {key}");
         }
         assert_eq!(value["isFinal"], false);
+        assert_eq!(value["recognitionLanguage"], "en");
+        assert!(value.get("detectedLanguage").is_none());
         let decoded: TranscriptEvent = serde_json::from_value(value).expect("decode");
         assert_eq!(decoded, p);
+    }
+
+    #[test]
+    fn manual_recognition_language_is_recorded_and_legacy_auto_falls_back_to_english() {
+        let mut manual = TranscriptSession::with_recognition_language(
+            "s-manual",
+            "stream",
+            "nemotron-3.5-asr-streaming-0.6b-q8_0",
+            "zh-CN",
+        );
+        let partial = manual.apply_partial("你好", 400).expect("manual partial");
+        assert_eq!(partial.recognition_language.as_deref(), Some("zh-CN"));
+        let final_event = manual
+            .apply_final("你好。", 800, vec![], None)
+            .expect("manual final");
+        assert_eq!(final_event.recognition_language.as_deref(), Some("zh-CN"));
+        let value = serde_json::to_value(&final_event).expect("json");
+        assert!(value.get("detectedLanguage").is_none());
+
+        // A legacy/removed value is sanitized to the English default and never stored.
+        let mut legacy = TranscriptSession::with_recognition_language(
+            "s-legacy",
+            "stream",
+            "nemotron-streaming-en-0.6b-q8_0",
+            "auto",
+        );
+        let event = legacy.apply_partial("Hello", 400).expect("legacy partial");
+        assert_eq!(event.recognition_language.as_deref(), Some("en"));
     }
 
     #[test]

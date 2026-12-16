@@ -73,7 +73,8 @@ Open from the sidebar **Quick Panel** button or tray **Open Quick Panel**.
 
 - Shows overall status (Ready / Capturing / Reconnecting / Capture stopped), one application-name
   source selector, primary Start/Stop Transcription, secondary Show/Hide Floating Subtitles, and
-  footer Open Settings + language selector.
+  footer Open Settings + compact manual recognition-language selector + interface-language
+  selector.
 - Source selection follows the same rules as Live Transcript and stays synchronized in real time
   (no separate Confirm step; first available app selected only when nothing was saved; unavailable
   saved source is never auto-replaced; changes blocked while capturing).
@@ -82,8 +83,8 @@ Open from the sidebar **Quick Panel** button or tray **Open Quick Panel**.
 
 ## History and transcript viewer
 
-- Each live session stores title, source app, model, timestamps, duration, status, and confirmed
-  segments/words.
+- Each live session stores title, source app, model, manually selected recognition language,
+  timestamps, duration, status, and confirmed segments/words.
 - Search uses SQLite FTS5 (with escaped LIKE fallback), with filters for application, model, date,
   tag, and status, plus sorting and pagination.
 - Open a session to view chronological segments with timestamps and word counts; search inside the
@@ -92,7 +93,9 @@ Open from the sidebar **Quick Panel** button or tray **Open Quick Panel**.
 - Manual segment edits create display text while preserving the original ASR text; switch between
   Display text and Original ASR before exporting.
 - Exports: TXT (optional metadata/timestamps), SRT, WebVTT, and JSON (metadata + segments + words;
-  JSON includes original/corrected/edited fields). Existing files are never overwritten silently.
+  JSON includes the manually selected recognition language and model id, plus
+  original/corrected/edited fields; transcripts are never translated). Existing files are never
+  overwritten silently.
 - Deleting a session requires inline confirmation; active recording sessions cannot be deleted.
 
 ## Custom vocabulary
@@ -109,7 +112,9 @@ timestamps are preserved.
   options (start with Windows, start minimized, restore overlay on launch).
 - **Audio:** application-only capture mode, selected source info, VAD parameters (frame/threshold/
   minimum speech/endpoint silence/pre-roll/post-roll/max speech).
-- **Recognition:** inference backend (Auto / CUDA / CPU) and device selection.
+- **Recognition:** manual recognition language (English default; Simplified Chinese, Japanese,
+  German, Portuguese, French, Spanish, Korean), routed model readout, and inference backend
+  (Auto / CUDA / CPU) with device selection.
 - **Models:** license, download/verify/remove, load/unload, compatibility notes.
 - **Vocabulary:** described above.
 - **Subtitles:** full overlay appearance/behavior/preview/geometry.
@@ -134,4 +139,16 @@ timestamps are preserved.
 
 - Interface: English (`en-US`) and Simplified Chinese (`zh-CN`). Switching applies immediately and
   persists; main window, Quick Panel, overlay, tray, notifications, and dialogs stay synchronized.
-- Speech recognition: English only. Recognized English transcript text is never translated.
+- Recognition language is a separate manual setting with eight values: English (`en`, default),
+  Simplified Chinese (`zh-CN`), Japanese (`ja`), German (`de`), Portuguese (`pt`), French
+  (`fr`), Spanish (`es`), Korean (`ko`). There is no automatic language-detection option or automatic language selection.
+- English uses Nemotron EN 0.6B; the other seven languages use Nemotron 3.5 ASR Streaming 0.6B with
+  the selected language's explicit prompt. Change the language in the Live Transcript header
+  selector, Quick Panel or Settings → Recognition while not recording; the selection persists
+  immediately and applies to the next transcription session. It is disabled/blocked during an
+  active session and the current session keeps its language.
+- If the required model is not installed, Voxen shows a localized message and an Open Model
+  Manager action; it never silently falls back to English or another language. English-only users
+  do not need to download the multilingual model.
+- Transcripts stay in the spoken language and are never translated. See
+  [`MULTILINGUAL_MODEL_GUIDE.md`](MULTILINGUAL_MODEL_GUIDE.md).

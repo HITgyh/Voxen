@@ -8,27 +8,29 @@
 
 <p align="center"><strong>Listen locally. Transcribe instantly.（本地聆听，即时转录。）</strong></p>
 
-Voxen 是一款本地优先的 Windows 桌面应用，用于实时英语语音识别。它只捕获用户选定的单个 Windows 应用的音频，在设备本地使用 NVIDIA CUDA 加速（或 CPU 回退）完成英语语音识别，并显示低延迟的实时字幕和浮动字幕窗口——不依赖云端 ASR、账号、遥测或通用大语言模型。
+Voxen 是一款本地优先的 Windows 桌面应用，用于实时多语言语音识别。它只捕获用户选定的单个 Windows 应用的音频，在设备本地使用 NVIDIA CUDA 加速（或 CPU 回退）完成语音识别，并显示低延迟的实时字幕和浮动字幕窗口——不依赖云端 ASR、账号、遥测或通用大语言模型。
 
-> **当前状态：** v0.1.1（Windows x64 发布候选版本）。Windows 11 x64 是受支持的目标平台，也是唯一完成实机验证的平台。**不支持 macOS**。已验证与未验证的配置请参见[硬件要求](#硬件要求) 和 [docs/HARDWARE_VALIDATION_REPORT.md](docs/HARDWARE_VALIDATION_REPORT.md)。
+支持的识别语言（仅手动选择）：**英语（默认）、简体中文、日语、德语、葡萄牙语、法语、西班牙语、韩语**。转录文本保持原始口语语言，Voxen 不提供翻译，也不提供自动语言检测。
+
+> **当前状态：** v0.2.0（手动多语言识别，Windows x64，尚未发布）。Windows 11 x64 是受支持的目标平台，也是唯一完成实机验证的平台。**不支持 macOS**。已验证与未验证的配置请参见[硬件要求](#硬件要求)、[docs/HARDWARE_VALIDATION_REPORT.md](docs/HARDWARE_VALIDATION_REPORT.md)（Phase 9）以及 [validation/phase10/README.md](validation/phase10/README.md)（Phase 10 多语言验证）。
 
 ## 产品定位
 
-Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例如正在播放课程、会议或视频的浏览器）读取实时英语字幕，无需把音频发送到云端，也不会捕获整个桌面的声音。它仍处于早期阶段：未签名的安装包可能触发 Windows SmartScreen / Smart App Control 警告，部分硬件和音频配置仍在验证中（见下文）。
+Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例如正在播放课程、会议或视频的浏览器）读取支持语言的实时字幕，无需把音频发送到云端，也不会捕获整个桌面的声音。它仍处于早期阶段：未签名的安装包可能触发 Windows SmartScreen / Smart App Control 警告，部分硬件/音频配置以及多语言性能/内存表现仍在验证中（见下文）。
 
 ## 主要功能
 
-- **本地实时英语转录**：通过 Rust FFI 调用 NeMo-Speech.cpp v0.3.1 C ABI，使用 Nemotron Streaming EN 0.6B Q8_0 模型；支持 CUDA 加速（已在 RTX 4060 Ti 8 GB 上验证）和显式 CPU 回退。
+- **本地实时多语言转录（手动选择语言）**：通过 Rust FFI 调用 NeMo-Speech.cpp v0.3.1 C ABI：英语使用 Nemotron Streaming EN 0.6B Q8_0；简体中文、日语、德语、葡萄牙语、法语、西班牙语、韩语使用 Nemotron 3.5 ASR Streaming 0.6B Q8_0，并传入显式的语言专用提示。不提供自动语言检测。支持 CUDA 加速（已在 RTX 4060 Ti 8 GB 上验证）和显式 CPU 回退。详见 [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md)。
 - **按应用捕获音频**：基于 Windows WASAPI Process Loopback，仅捕获所选应用及其子进程。Voxen **绝不**回退到系统全局音频、麦克风、虚拟音频设备或其他应用。
 - **音频设备变化监测与恢复**：使用原生 `IMMNotificationClient` 检测设备变化，对 Process Loopback 进行探测验证和必要重建，采用有限重试、明确恢复状态和音频缺口统计，同时保留会话与已加载的 ASR 运行时。
 - **临时与最终转录**：使用 Silero VAD v5（ONNX Runtime，CPU）进行语音分段（含前后缓冲和端点静音）；临时文本原地更新，已确认的最终片段不可变。
-- **本地转写库**：SQLite WAL 持久化（schema v3）、FTS5 全文搜索、会话重命名/描述/标签、保留原始 ASR 文本的显示文本编辑，以及 TXT / SRT / WebVTT / JSON 导出。
+- **本地转写库**：SQLite WAL 持久化（schema v4，含会话识别语言与模型元数据）、FTS5 全文搜索、会话重命名/描述/标签、保留原始 ASR 文本的显示文本编辑，以及 TXT / SRT / WebVTT / JSON 导出（JSON 包含识别语言元数据；Unicode 安全）。
 - **极简浮动字幕**：透明、置顶、可缩放的独立字幕窗口，只保留小型隐藏按钮、顶部拖动条、原生缩放手柄和可选择文本。外观与行为设置位于“设置 → 字幕”。
-- **快捷面板（Quick Panel）**：紧凑的三功能面板——选择音频源、开始/停止转录、显示/隐藏浮动字幕，另有小型设置与语言入口。
+- **快捷面板（Quick Panel）**：紧凑的三功能面板——选择音频源、开始/停止转录、显示/隐藏浮动字幕，另有紧凑的识别语言、界面语言与设置入口。
 - **Windows 系统集成**：系统托盘、可配置全局快捷键、开机启动注册、单实例保护、最小化到托盘、记住主窗口/快捷面板/字幕窗口位置与尺寸。
-- **英文 / 简体中文界面**：支持 `en-US`（默认）和 `zh-CN`，在主窗口、快捷面板、浮动字幕、托盘、通知和对话框间实时同步。语音识别本身仅支持英语；识别出的英文文本不会被翻译。
+- **英文 / 简体中文界面**：支持 `en-US`（默认）和 `zh-CN`，在主窗口、快捷面板、浮动字幕、托盘、通知和对话框间实时同步。识别语言是独立的手动设置（`en`、`zh-CN`、`ja`、`de`、`pt`、`fr`、`es`、`ko`）；界面语言不会改变 ASR 语言，识别文本也绝不会被翻译。
 - **自定义词汇表**：支持手动词条、六类主题、CSV/JSON 导入导出，可选的保守整词纠正在最终转录文本上应用，同时保留原始 ASR 输出。
-- **模型管理**：显式接受 NVIDIA Open Model License、下载进度/取消、SHA-256 校验、加载/卸载生命周期、模型损坏恢复。模型权重不随安装包分发，按需下载。
+- **模型管理**：列出英语与多语言 Nemotron 模型及语言、大小、SHA-256、运行时兼容性、已加载/当前使用状态和许可门槛；显式接受许可、用户主动发起的下载进度/取消/重试、SHA-256 校验、通过唯一 ASR 工作线程加载/卸载切换、删除保护与损坏模型恢复。模型权重不随安装包分发，也绝不会自动下载。
 - **默认本地隐私**：没有 Voxen 账号、遥测、分析、云端转录或后台联网；唯一的运行时网络操作是用户主动发起的模型下载。
 
 ## 界面截图
@@ -43,12 +45,14 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 
 更多：[展开的诊断信息](docs/images/diagnostics.png)。
 
+*截图为 v0.1.1 界面；v0.2.0 在实时转录/快捷面板增加紧凑的识别语言选择器，并在模型管理中增加多语言模型卡片。*
+
 ## Windows 支持状态
 
 - **支持目标：** Windows 11 x64（`x86_64-pc-windows-msvc`）。
 - **不支持：** macOS、Linux、Windows ARM64、32 位 Windows。
 - Windows 10 build 20348+ 预计提供 WASAPI process-loopback API，但 Phase 9 **未在 Windows 10 上测试**，不属于已验证的官方支持配置。
-- **已安装版本验证：** v0.1.1 NSIS 安装包已在本机 Windows 11 参考机器上构建、校验（负载与哈希）、安装并验证。**全新 Windows 虚拟机/干净系统安装**（无已有应用数据和预装 VC++ 运行时）**尚未测试**，因此目前不能声称可在任意干净 Windows 环境直接运行。
+- **已安装版本验证：** v0.1.1 NSIS 安装包已在本机 Windows 11 参考机器上构建、校验（负载与哈希）、安装并验证。**全新 Windows 虚拟机/干净系统安装**（无已有应用数据和预装 VC++ 运行时）**尚未测试**，因此目前不能声称可在任意干净 Windows 环境直接运行。v0.2.0 已在本地构建并通过负载/版本/校验和验证（见下方安装包完整性），但**尚未发布**，也未覆盖安装到现有 v0.1.1 参考安装上。
 
 ## 硬件要求
 
@@ -60,19 +64,20 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 | CPU | 最低配置验证中 | 现代 x64 桌面/笔记本处理器（*估算*） | Intel Core i5-13400F，10 核/16 线程 |
 | 内存 | 最低配置验证中 | 16 GB 以上（*估算，未在 16 GB 机器验证*） | 32 GB |
 | GPU | 支持 CUDA 的 NVIDIA GPU；最低显存要求验证中（可使用 CPU 回退） | RTX 4060 Ti 8 GB 级别或更新的 NVIDIA CUDA GPU（其他型号未验证） | NVIDIA GeForce RTX 4060 Ti 8 GB（计算能力 8.9） |
-| 显存 | 最低配置验证中 | 已验证 8 GB 足够 | 8 GB |
+| 显存 | 最低配置验证中 | 8 GB 已验证（余量取决于其他 GPU 应用；有更多显存时建议使用） | 8 GB |
 | NVIDIA 驱动 | 需兼容内置 CUDA 13 运行时；确切最低版本未测试 | 最新 NVIDIA Windows 驱动 | 616.92（CUDA UMD 13.4） |
-| 存储 | 应用+运行时+模型约 1.4 GB，另加数据；最低可用空间验证中 | 3 GB 以上可用 SSD 空间（*估算*） | 已安装应用约 666 MiB；模型约 668 MiB |
+| 存储 | 应用+运行时+一个模型约 1.4 GB，另加数据；最低可用空间验证中 | 3 GB 以上可用 SSD 空间（*估算*） | 已安装应用约 666 MiB；英语模型约 668 MiB；多语言模型约 707 MiB；两者约 1.35 GiB，另需下载 `.partial` 临时空间 |
 
-- **内存测量（Phase 9）：** CUDA 工作线程测试进程 RSS 约 569 MB；CPU 工作线程测试约 1,082 MB；已安装应用长时间捕获开始时进程工作集约 627 MB（详见硬件验证报告）。CUDA 测试期间 GPU 显存占用约 2,056 MB 总量（包含桌面基线约 1,007 MiB），增量为 8 GB 参考显卡上约 1 GB。
-- **CPU 回退：** 在参考机器上已验证可用（同一测试音频 RTF 0.278，CUDA 为 0.080），但速度明显更慢；低端 CPU 性能未测试。
+- **内存测量（Phase 9，英语模型）：** CUDA 工作线程测试进程 RSS 约 569 MB；CPU 工作线程测试约 1,082 MB；已安装应用长时间捕获开始时进程工作集约 627 MB（详见硬件验证报告）。CUDA 测试期间 GPU 显存占用约 2,056 MB 总量（包含桌面基线约 1,007 MiB），增量为 8 GB 参考显卡上约 1 GB。
+- **多语言模型资源（Phase 10 手动验证）：** Nemotron 3.5 CUDA 推理期间，RTX 4060 Ti 8 GB 上 `nvidia-smi` 总显存占用约 7.3–7.5 GiB（峰值 7,486 MiB）。无 Voxen GPU 进程时桌面/后台基线约 6.27–6.48 GiB，因此观测到的 Voxen 增量约 **1.0–1.2 GiB**，该环境下剩余约 0.7 GiB。余量取决于其他 GPU 应用；8 GB 完成了验证，8 GB 以下未测试，最低显存未确定。CUDA 测试进程 RSS 峰值约 606.5 MB（历史 CPU 探针约 1.07 GB）。见 [validation/phase10/README.md](validation/phase10/README.md)。
+- **CPU 回退：** 英语模型已在参考机器验证可用（同一 Phase 9 测试音频 RTF 0.278，CUDA 为 0.080）；Nemotron 3.5 CPU 探针计算 RTF 0.36–0.39（比 CUDA 慢，仅 2 个用例），RSS 约 1.07 GB。CPU 不是发布必需项，低端 CPU 未测试。
 - **未验证：** RTX 4060 Ti 8 GB 以外的 NVIDIA GPU（包括 RTX 4060 非 Ti）、显存低于 8 GB 的显卡、8/16 GB 内存机器、低核心数 CPU、Windows 10。
 
 ## 软件依赖
 
 - **运行时必需：** Microsoft Edge WebView2 Runtime（Windows 11 已包含）；CUDA 模式需要兼容的 NVIDIA 显卡驱动（CPU 模式不需要 NVIDIA GPU）；Windows WASAPI/COM API。
 - **v0.1.1 发布安装包内置：** NeMo-Speech.cpp v0.3.1 Windows x64 CUDA 运行时 DLL（包含官方上游包中可再分发的 CUDA 13 cuBLAS/cuBLASLt 以及微软签名的 MSVC 运行时 DLL）、Silero VAD v5 ONNX 模型、ONNX Runtime 1.28.2 DLL，以及上游许可证/声明/CUDA EULA。**不包含模型权重。**
-- **首次启动后下载：** Nemotron Streaming EN 0.6B Q8_0 GGUF（约 700 MB），通过模型管理器在用户显式接受 NVIDIA Open Model License 后下载。
+- **首次启动后下载（按模型由用户主动发起）：** 英语所需的 Nemotron Streaming EN 0.6B Q8_0 GGUF（约 667 MiB），以及简体中文/日语/德语/葡萄牙语/法语/西班牙语/韩语所需的 Nemotron 3.5 ASR Streaming 0.6B Q8_0 GGUF（约 707 MiB）；均在模型管理器中显式接受许可后下载，可同时安装；仅使用英语的用户不需要下载多语言模型。
 - **在已验证配置上，终端用户不需要安装：** Rust、Node.js、Python、Visual Studio IDE、CUDA Toolkit。关于干净系统/VC++ 运行时注意事项，请见 [docs/DEPENDENCY_MANIFEST.md](docs/DEPENDENCY_MANIFEST.md)——干净虚拟机验证尚未完成，项目所有者仍需确认 MSVC 运行时部署策略。
 
 ## 安装
@@ -81,6 +86,8 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 
 请仅从官方仓库 Releases 页面下载 Voxen：
 **https://github.com/HITgyh/Voxen/releases**
+
+> **已发布版本与源码版本：** 最新已发布的 GitHub Release 是 **v0.1.1**。当前源码树准备为 **v0.2.0**（多语言），尚未自动发布；在项目所有者发布之前不存在 v0.2.0 标签或发布资产。如需在发布前使用 v0.2.0 安装包，请按发布指南在本地构建。
 
 1. 下载对应版本的 Windows 安装包（例如 `Voxen_0.1.1_x64-setup.exe`）以及 `SHA256SUMS.txt`。
 2. 在 PowerShell 中校验 SHA-256：
@@ -94,37 +101,49 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 
 3. 运行 NSIS 安装程序。它按当前用户安装（`installMode: currentUser`），通常不需要管理员权限。
 4. **SmartScreen / Smart App Control 提示：** v0.1.1 发布文件目前**未签名**。Windows SmartScreen 可能显示“未知发布者”/“Windows 已保护你的电脑”警告；在干净安装且启用强制模式的 Windows 11 上，Smart App Control 可能阻止未知的未签名应用。Voxen 不会要求用户关闭 Windows 安全保护。请校验哈希并只从官方 Releases 页面下载。详见 [docs/CODE_SIGNING_AND_SMARTSCREEN.md](docs/CODE_SIGNING_AND_SMARTSCREEN.md)。
-5. **干净机器验证：** 本地安装包负载/哈希和覆盖安装验证已通过，但在全新 Windows 虚拟机上的安装仍未完成。请将 v0.1.x 视为早期测试版。
+5. **干净机器验证：** 本地安装包负载/哈希和覆盖安装验证已通过，但在全新 Windows 虚拟机上的安装仍未完成。请将早期 v0.x 版本视为测试版。
 
-### 安装包完整性 / 大小（v0.1.1 本地构建）
+### 安装包完整性 / 大小（本地构建）
 
-- 安装包：`Voxen_0.1.1_x64-setup.exe` — 492,804,690 字节（469.98 MiB）
-- SHA-256：`9a0da913d16974185843e6363b644f8532e853a09377db6a67c93ca79d3b66b4`
+- **v0.1.1（已发布）：** `Voxen_0.1.1_x64-setup.exe` — 492,804,690 字节（469.98 MiB）；
+  SHA-256 `9a0da913d16974185843e6363b644f8532e853a09377db6a67c93ca79d3b66b4`。
+- **v0.2.0（包含手动语言细化的本地构建，未发布）：** `Voxen_0.2.0_x64-setup.exe` —
+  492,786,192 字节（469.96 MiB）；SHA-256
+  `e583bfcb4b892526412a7e1c6f8400c44a2b41708f196f64c6f0b2184f3a00f3`。
+  已由 `scripts/verify-release.ps1 -Tag v0.2.0` 验证（版本元数据、x64 负载、内置 NeMo/CUDA
+  运行时与许可证、无 GGUF 模型权重；生成 SHA256SUMS）。目前不存在 v0.2.0 标签或 GitHub Release。
 - 内置运行时包含 NeMo/CUDA DLL、许可证/CUDA EULA、Silero VAD、ONNX Runtime；不包含 GGUF 模型权重。
 
 ## 首次运行设置
 
 1. 从开始菜单启动 **Voxen**。
 2. 打开“设置 → 模型”（或仪表盘中的“打开模型管理”）。
-3. 阅读并接受 **Nemotron Speech Streaming EN 0.6B** 的 **NVIDIA Open Model License**。
-4. 下载 Q8_0 模型（约 700 MB）。Voxen 会先写入临时 `.partial` 文件，校验大小和 SHA-256，然后原子安装（默认 `%APPDATA%\com.voxen.desktop\models`，或 `VOXEN_MODELS_DIR`）。
-5. 打开“实时转录”，在要转录的应用中开始播放音频，选择该应用，点击“开始监听”，需要时点击“显示浮动字幕”。
+3. 阅读并接受所需模型的许可协议：
+   - 英语（默认识别语言）使用 **Nemotron Speech Streaming EN 0.6B**；或
+   - 简体中文、日语、德语、葡萄牙语、法语、西班牙语、韩语使用 **Nemotron 3.5 ASR Streaming 0.6B**。
+4. 下载所选 Q8_0 模型。Voxen 会先写入临时 `.partial` 文件，校验大小和 SHA-256，然后原子安装（默认 `%APPDATA%\com.voxen.desktop\models`，或 `VOXEN_MODELS_DIR`）。启动时或未经用户操作时绝不会下载模型。
+5. 打开“实时转录”，在紧凑选择器中选择识别语言（默认英语），在要转录的应用中开始播放音频，选择该应用，点击“开始监听”，需要时点击“显示浮动字幕”。
 
-## 下载 Nemotron 模型
+## Nemotron 模型
 
-- **模型：** `nemotron-speech-streaming-en-0.6b.q8_0.gguf`
-- **大小 / SHA-256：** 699,872,960 字节 /
-  `d9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d`
-- **许可证：** NVIDIA Open Model License（快照：
-  [`licenses/NVIDIA-Open-Model-License.html`](licenses/NVIDIA-Open-Model-License.html)）；应用在下载前要求用户明确接受许可证。
-- **来源：** ModelScope 镜像（`nv-community/nemotron-speech-streaming-en-0.6b`）和 Hugging Face（`nvidia/nemotron-speech-streaming-en-0.6b`），在应用模型注册表中配置。
-- **不随 Git 或安装包分发**；未下载完整的 `.partial` 文件不会被加载。
+| 用途 | 模型 / 文件 | 大小 | SHA-256 | 许可协议 |
+|---|---|---|---|---|
+| 手动英语 | Nemotron Speech Streaming EN 0.6B — `nemotron-speech-streaming-en-0.6b.q8_0.gguf` | 699,872,960 字节（约 667 MiB） | `d9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d` | NVIDIA Open Model License（快照：[`licenses/NVIDIA-Open-Model-License.html`](licenses/NVIDIA-Open-Model-License.html)） |
+| 手动 zh-CN、ja、de、pt、fr、es、ko | Nemotron 3.5 ASR Streaming 0.6B — `nemotron-3.5-asr-streaming-0.6b.q8_0.gguf` | 741,548,352 字节（约 707 MiB） | `a5c435f294eea8f88ce68dd27b8c3bfea7f777cb2fbba04fcd30eaa555f429ae` | NVIDIA Open Model License（OpenMDW 1.1）；模型管理提供 OpenMDW 1.1 链接 |
+
+- **仅手动选择：** 用户从八种语言中选择一种；Voxen 绝不会自动检测、猜测或切换语言。
+- **路由规则：** 英语 → 现有 Nemotron EN 0.6B；简体中文、日语、德语、葡萄牙语、法语、西班牙语、韩语 → Nemotron 3.5。路由模型显示在“设置 → 识别”中，并在模型管理标记为**当前使用**。
+- **模型切换：** 通过唯一现有 ASR 工作线程/管理器完成；已加载且兼容的模型不会重复加载。录制期间禁止更改识别语言，需先停止转录；当前会话保持其语言/模型。
+- **模型缺失：** Voxen 显示明确提示并打开模型管理，绝不会静默回退到另一个模型。
+- **来源：** 英语模型——ModelScope 镜像（`nv-community/nemotron-speech-streaming-en-0.6b`）与 Hugging Face（`nvidia/nemotron-speech-streaming-en-0.6b`）；Nemotron 3.5——固定修订 `1c8deaecc64b91f034d73e08dd8b64625eb3395d` 的 Hugging Face URL 和 HF 镜像（`hf-mirror.com`）。
+- **不随 Git 或安装包分发**；未下载完整的 `.partial` 文件不会被加载。每个模型下载前都需要显式接受许可协议。
 - Parakeet TDT 0.6B v3 Q8_0 以 CC-BY-4.0 注册并可下载，但当前版本未实现其推理。
+- 提示键、质量参考、限制与验证结果详见 [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md)。
 
 ## 基本使用
 
 1. 在目标应用中开始播放音频。
-2. 打开“实时转录”。可用应用会以友好名称显示在可点击列表中。
+2. 打开“实时转录”。在标题栏的紧凑选择器中选择识别语言（English、简体中文、日本語、Deutsch、Português、Français、Español、한국어）。默认英语；选择会立即持久化，并从下一次转录会话开始生效。录制期间该选择器被禁用；请先停止再更改语言，当前会话会被保留。可用应用会以友好名称显示在可点击列表中。
    - 点击应用会立即选择并保存为当前音源（没有单独的确认按钮）。
    - 若之前没有保存的音源，会自动选择并持久化第一个可用应用。
    - 已保存的有效音源在重启后保持不变。
@@ -133,7 +152,7 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 3. 点击“开始监听”（唯一的上下文主操作；捕获中变为“停止监听”）。
 4. 点击“显示浮动字幕”打开/隐藏浮动字幕窗口。拖动顶部细条移动窗口，使用右下角手柄缩放，点击小 `×` 隐藏（捕获继续运行）。
 5. 在“设置 → 字幕”中管理字幕外观和行为（显示模式、显示上一句、跟随最新、自动滚动、始终置顶、鼠标穿透、字体/颜色/透明度/尺寸/预览等）。
-6. 使用**快捷面板**（侧边栏按钮或托盘“打开快捷面板”）：选择音源、开始/停止转录、显示/隐藏浮动字幕、设置和语言。
+6. 使用**快捷面板**（侧边栏按钮或托盘“打开快捷面板”）：选择音源、识别语言、开始/停止转录、显示/隐藏浮动字幕、设置和界面语言。
 7. 打开“历史记录”搜索/筛选会话、查看转录、编辑显示文本（保留原始 ASR 文本）、复制并导出 TXT/SRT/VTT/JSON。
 8. 在“设置 → 词汇”中添加自定义词汇（仅在最终文本上进行保守的整词纠正，保留原始 ASR 文本和时间戳）。
 
@@ -145,14 +164,14 @@ Voxen 仅通过 Windows WASAPI Process Loopback（`ActivateAudioInterfaceAsync` 
 
 - 界面语言：英语（`en-US`，默认）和简体中文（`zh-CN`），可在“设置 → 通用”或快捷面板中选择，立即生效并持久化。
 - 主窗口、快捷面板、浮动字幕、托盘菜单/提示、通知、对话框和错误信息均跟随所选界面语言。
-- 语音识别仍仅支持**英语**；识别出的英文转录文本按原样保存和显示，本地化不会翻译转录内容。
+- 界面语言与识别语言相互独立。界面本地化不会改变 ASR 语言，转录文本保持原始口语语言——Voxen 不提供翻译功能。
 
 ## 本地处理与隐私
 
 - 没有 Voxen 账号、遥测、分析、崩溃上传、云端 ASR 或自动上传。
 - 音频在本地内存中处理，实时捕获不会将音频写入磁盘。
 - 本地数据默认位于 `%APPDATA%\com.voxen.desktop\`：设置、SQLite 会话/转录/词汇数据库、已下载模型、可选用户目录运行时副本。见 [docs/PRIVACY_AND_DATA_POLICY.md](docs/PRIVACY_AND_DATA_POLICY.md)。
-- 网络使用：用户主动发起的模型下载（通过已配置的公共模型站点 HTTPS）、许可证/来源链接在系统浏览器中打开；安装时若缺少 WebView2 可能由安装程序引导安装。v0.1.1 没有自动更新器。
+- 网络使用：用户主动发起的模型下载（通过已配置的公共模型站点 HTTPS）、许可证/来源链接在系统浏览器中打开；安装时若缺少 WebView2 可能由安装程序引导安装。v0.2.0 没有自动更新器。
 - 导出文件（TXT/SRT/VTT/JSON）和数据库编辑均只保存在本机。
 
 ## CUDA 与 CPU 模式
@@ -161,10 +180,45 @@ Voxen 仅通过 Windows WASAPI Process Loopback（`ActivateAudioInterfaceAsync` 
 - **CPU：** 显式 CPU 回退无需 NVIDIA GPU（在参考机器上验证：计算 RTF 0.2775，首字延迟 520 ms，收尾延迟 115 ms，RSS 约 1,082 MB）。CPU 模式较慢，低端 CPU 性能未测试。
 - 可在“设置 → 识别”中选择后端（自动 / CUDA / CPU）；CUDA 模式需要兼容的 NVIDIA 驱动。
 
+## Phase 10 手动语言验证（参考机器）
+
+参考机器（i5-13400F / RTX 4060 Ti 8 GB / 32 GB）上的小样本集成验证使用 **Google FLEURS `dev`**
+录音（每种语言 3 段，共 24 段 / 257.1 秒；公共人工参考转写，未经 Voxen 人工重新听写核对）。
+所有八种语言均为手动选择（不提供自动语言检测）。逐条转录、归一化规则、词时间戳、SQLite v4
+历史记录与 TXT/SRT/VTT/JSON 导出校验、测试文件 ID、模型加载/切换观测及限制详见
+[`validation/phase10/README.md`](validation/phase10/README.md)。这些小型 FLEURS dev 样本不能替代
+NVIDIA 完整 FLEURS 基准表。
+
+CUDA、实时节拍（英语 → Nemotron EN 0.6B；其余七种 → Nemotron 3.5）：
+
+| 语言 | 指标 | 错误率（3 段） | 平均 RTF | P95 RTF |
+|---|---|---:|---:|---:|
+| 英语 | WER | 1.41% | 0.1157 | 0.1760 |
+| 简体中文 | CER | 11.83% | 0.1550 | 0.2805 |
+| 日语 | CER | 20.16% | 0.1290 | 0.1753 |
+| 德语 | WER | 6.98% | 0.1195 | 0.1266 |
+| 葡萄牙语 | WER | 1.47% | 0.1506 | 0.2162 |
+| 法语 | WER | 5.00% | 0.1074 | 0.1386 |
+| 西班牙语 | WER | 0.00% | 0.1159 | 0.1466 |
+| 韩语 | CER | 19.08% | 0.1088 | 0.1128 |
+
+- 手动测试整体计算 RTF：平均 **0.1252**，P95 **0.2162**，最大 **0.2805**（全部 < 1.0，参考 GPU
+  上可持续实时计算）。
+- 收尾延迟：平均 **38.0 ms**，P95 **74 ms**；仅计算首字延迟平均 **348.0 ms**（含前导静音的
+  WAV 流起始到首字延迟：平均 2,170.6 ms / P95 5,138 ms）；每个最终片段的临时修订平均 **30.7**
+  次（单条最多 49 次 partial 事件）；进程 RSS 峰值 **606.5 MB**。
+- 运行时加载后原生模型创建耗时 **61–233 ms**；debug 测试构建下 SHA-256 校验耗时 16.2–18.5 s
+  （不是发布版基准）。
+- 全部 24 个用例均通过 SQLite v4 持久化与 TXT/SRT/VTT/JSON 导出校验（Unicode 文本、识别语言
+  元数据、词时间戳）；不写入或显示任何检测语言元数据。
+- CPU 回退仍然可用，但不是发布必需项；低端 CPU 性能未测试。
+
 ## 已知限制
 
 - **仅支持 Windows；已验证 Windows 11 x64。** 不支持 macOS/Linux/ARM64；Windows 10 未测试。
-- **ASR 仅支持英语**——界面中文本地化不会翻译语音/转录内容。
+- **不提供翻译**——转录保持原始口语语言；界面中文本地化不会翻译语音/转录内容。
+- **多语言限制**——仅支持手动选择语言，不提供自动语言检测。英语（默认）使用英语专用模型；简体中文、日语、德语、葡萄牙语、法语、西班牙语和韩语需要单独下载 Nemotron 3.5 模型（约 707 MiB）并接受许可协议。模型缺失时绝不会静默回退到英语或其他语言。简体中文（`zh-CN`）属于广覆盖质量档位，在小样本中的人名/生僻词表现低于欧洲语言；日语/韩语小样本 CER 也相对较高。转录保持原始口语语言，不提供翻译。已验证质量/性能及未验证项见 [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md) 与 [validation/phase10/README.md](validation/phase10/README.md)。
+- **Phase 10 手动语言验证：** 在参考机器上通过 ASR 工作线程与 SQLite/导出链路测试了真实 FLEURS `dev` 录音（每种语言 3 段）的全部八种手动选择语言；所有用例均通过历史/导出检查（Unicode 文本、识别语言元数据、词时间戳）。原有 13 个 ignored 英语/音频硬件测试保留；逐语言实时 WASAPI 捕获、完整 FLEURS、8 GB 以下显存和低配硬件**未测试**。
 - **不支持麦克风/系统全局捕获/回退**——仅捕获所选应用进程树。
 - **无音频磁盘缓冲**——使用有界内存环形缓冲，溢出会被报告。
 - **未实现 Parakeet 推理**——仅注册/可下载。
@@ -180,7 +234,8 @@ Voxen 仅通过 Windows WASAPI Process Loopback（`ActivateAudioInterfaceAsync` 
 ## 故障排查
 
 - **“找不到 NeMo-Speech.cpp 运行时”/缺少 DLL：** 确认安装包已通过 `scripts/stage-nemo-runtime.ps1` 正确暂存运行时；开发环境可设置 `VOXEN_NEMO_RUNTIME_DIR` 或运行 `scripts/install-nemo-runtime.ps1`。在仪表盘诊断中查看搜索路径和缺少的 DLL。
-- **模型缺失/损坏：** 设置 → 模型 / 模型管理 → 接受许可证、下载或校验 SHA-256；删除损坏模型后重新下载。
+- **模型缺失/损坏：** 设置 → 模型 / 模型管理 → 接受许可证、下载或校验 SHA-256；删除损坏模型后重新下载。七种非英语语言请确认 **Nemotron 3.5 ASR Streaming 0.6B** 已安装且许可已接受；Voxen 不会回退到英语模型或其他语言。
+- **监听时无法更改识别语言：** 请先停止转录。当前会话保持其语言与模型；新选择应用于下一次会话。
 - **没有列出应用：** 先在目标应用中开始播放；Windows 音频会话必须处于活动状态；点击刷新。受保护/DRM 或非标准音频应用可能不会暴露可捕获会话。
 - **已保存音源不可用：** Voxen 有意不自动切换；请在实时转录/快捷面板选择替换音源或重启应用。
 - **浮动字幕：** 若字幕窗口显示初始化错误，点击“重试”，或从实时转录/快捷面板/托盘隐藏后重新打开。字幕错误不会停止捕获。
@@ -222,3 +277,8 @@ Nemotron/Parakeet 模型许可证、NeMo-Speech.cpp/CUDA/EULA 声明、Silero VA
 - [GitHub 设置指南](docs/GITHUB_SETUP.md)
 - [CI/CD 架构](docs/CI_CD_ARCHITECTURE.md)
 - [Phase 9 报告](docs/PHASE_9_REPORT.md)
+- [多语言模型指南](docs/MULTILINGUAL_MODEL_GUIDE.md)
+- [Phase 10 报告](docs/PHASE_10_REPORT.md)
+- [Phase 10A 运行时审计](docs/PHASE_10A_RUNTIME_AUDIT.md)
+- [Phase 10B 多语言方案](docs/PHASE_10B_MULTILINGUAL_ASR_PLAN.md)
+- [Phase 10 硬件与语言验证](validation/phase10/README.md)

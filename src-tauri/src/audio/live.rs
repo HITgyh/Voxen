@@ -39,6 +39,7 @@ pub struct LiveSessionConfig {
     pub stream_id: String,
     pub source: ApplicationSource,
     pub model: ModelLoadSpec,
+    pub recognition_language: String,
     pub backend: BackendPreference,
     pub device_index: u32,
     pub vad: VadConfig,
@@ -399,6 +400,7 @@ fn run_supervisor(ctx: SupervisorContext) {
         session_id: config.session_id.clone(),
         stream_id: config.stream_id.clone(),
         model: config.model.clone(),
+        recognition_language: config.recognition_language.clone(),
         backend: config.backend,
         device_index: config.device_index,
         rx,
@@ -1685,6 +1687,7 @@ mod tests {
                 stream_id: stream_id.clone(),
                 source: source.clone(),
                 model: spec,
+                recognition_language: "en".to_string(),
                 backend: BackendPreference::Auto,
                 device_index: 0,
                 vad: VadConfig {
@@ -1913,6 +1916,7 @@ mod tests {
                 stream_id: format!("{session_id}-stream"),
                 source,
                 model: self.spec.clone(),
+                recognition_language: "en".to_string(),
                 backend: BackendPreference::Auto,
                 device_index: 0,
                 vad: VadConfig {
@@ -2317,6 +2321,7 @@ mod tests {
                 source_process_id: Some(source.process_id as i64),
                 source_executable: source.executable_path.clone(),
                 model_id: Some(harness.spec.model_id.clone()),
+                recognition_language: Some("en".to_string()),
                 engine_id: DEFAULT_ENGINE_ID.to_string(),
                 started_at,
             })
@@ -2494,6 +2499,7 @@ mod tests {
                 source_process_id: Some(source.process_id as i64),
                 source_executable: source.executable_path.clone(),
                 model_id: Some(harness.spec.model_id.clone()),
+                recognition_language: Some("en".to_string()),
                 engine_id: DEFAULT_ENGINE_ID.to_string(),
                 started_at: crate::platform::now_ms() as i64,
             })

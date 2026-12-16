@@ -1236,6 +1236,7 @@ mod tests {
             confidence: None,
             engine: "nemo-speech".to_string(),
             model_id: "nemotron".to_string(),
+            recognition_language: Some("en".to_string()),
             source: "native".to_string(),
             emitted_at_ms: 1_700_000_000_000 + seq,
         }

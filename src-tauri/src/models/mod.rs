@@ -9,7 +9,13 @@ use serde::{Deserialize, Serialize};
 use crate::error::AppError;
 
 pub const PRIMARY_MODEL_ID: &str = "nemotron-streaming-en-0.6b-q8_0";
+pub const MULTILINGUAL_MODEL_ID: &str = "nemotron-3.5-asr-streaming-0.6b-q8_0";
 pub const COMPANION_MODEL_ID: &str = "parakeet-tdt-0.6b-v3-q8_0";
+
+/// Models this build can actually load and run through NeMo-Speech.cpp v0.3.1.
+pub fn model_supports_inference(model_id: &str) -> bool {
+    model_id == PRIMARY_MODEL_ID || model_id == MULTILINGUAL_MODEL_ID
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -102,7 +108,42 @@ fn builtin_descriptors() -> Vec<ModelDescriptor> {
                     "https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b/resolve/main/nemotron-speech-streaming-en-0.6b.q8_0.gguf",
                 ),
             ],
-            notes: "Native cache-aware streaming English model (80/160/560/1120 ms chunks) with punctuation and capitalization. Recommended primary live engine on CUDA (CPU fallback supported by the runtime). Weight distribution requires the NVIDIA Open Model License notice and agreement copy.".to_string(),
+            notes: "Native cache-aware streaming English model (80/160/560/1120 ms chunks) with punctuation and capitalization. Recommended primary live engine for manual English on CUDA (CPU fallback supported by the runtime). Weight distribution requires the NVIDIA Open Model License notice and agreement copy.".to_string(),
+        },
+        ModelDescriptor {
+            id: MULTILINGUAL_MODEL_ID.to_string(),
+            name: "Nemotron 3.5 ASR Streaming 0.6B".to_string(),
+            role: "Multilingual live engine".to_string(),
+            architecture: "Cache-Aware FastConformer-RNNT (Multilingual, LangID prompt)".to_string(),
+            quantization: "Q8_0".to_string(),
+            runtime: "NeMo-Speech.cpp v0.3.1".to_string(),
+            languages: vec![
+                "en".to_string(),
+                "zh-CN".to_string(),
+                "ja".to_string(),
+                "de".to_string(),
+                "pt".to_string(),
+                "fr".to_string(),
+                "es".to_string(),
+                "ko".to_string(),
+            ],
+            streaming: true,
+            license: "NVIDIA Open Model License (OpenMDW 1.1)".to_string(),
+            license_url: "https://openmdw.ai/license/1-1/".to_string(),
+            size_bytes: 741_548_352,
+            sha256: "a5c435f294eea8f88ce68dd27b8c3bfea7f777cb2fbba04fcd30eaa555f429ae".to_string(),
+            filename: "nemotron-3.5-asr-streaming-0.6b.q8_0.gguf".to_string(),
+            sources: vec![
+                source(
+                    "Hugging Face mirror (hf-mirror.com)",
+                    "https://hf-mirror.com/nvidia/nemotron-3.5-asr-streaming-0.6b/resolve/1c8deaecc64b91f034d73e08dd8b64625eb3395d/nemotron-3.5-asr-streaming-0.6b.q8_0.gguf",
+                ),
+                source(
+                    "NVIDIA (Hugging Face)",
+                    "https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b/resolve/1c8deaecc64b91f034d73e08dd8b64625eb3395d/nemotron-3.5-asr-streaming-0.6b.q8_0.gguf",
+                ),
+            ],
+            notes: "Multilingual cache-aware streaming model supporting 40 language-locales; Voxen exposes explicit manual recognition for English, Simplified Chinese, Japanese, German, Portuguese, French, Spanish and Korean. Prompt-conditioned manual language selection only. The seven non-English manual languages use this model; manual English uses the existing English model. Requires the NVIDIA Open Model License (OpenMDW 1.1) acceptance; weights are downloaded separately and are not bundled.".to_string(),
         },
         ModelDescriptor {
             id: COMPANION_MODEL_ID.to_string(),
@@ -212,8 +253,11 @@ impl ModelRegistry {
             .filter(|meta| meta.is_file())
             .map(|meta| meta.len());
         let (status, installed) = classify_install(actual_size, descriptor.size_bytes);
-        let inference_supported = descriptor.id == PRIMARY_MODEL_ID;
-        let compatibility_note = if inference_supported {
+        let inference_supported = model_supports_inference(&descriptor.id);
+        let compatibility_note = if descriptor.id == MULTILINGUAL_MODEL_ID {
+            "Supported by the bundled NeMo-Speech.cpp v0.3.1 runtime (CUDA with explicit CPU fallback); explicit manual language prompts verified in Phase 10."
+                .to_string()
+        } else if inference_supported {
             "Supported by the bundled NeMo-Speech.cpp runtime (CUDA with explicit CPU fallback)."
                 .to_string()
         } else {
@@ -248,12 +292,12 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn registry_lists_primary_and_companion_with_expected_metadata() {
+    fn registry_lists_primary_multilingual_and_companion_with_expected_metadata() {
         let dir = tempdir().expect("tempdir");
         let registry = ModelRegistry::new(dir.path().to_path_buf());
         let response = registry.response();
         assert_eq!(response.default_model_id, PRIMARY_MODEL_ID);
-        assert_eq!(response.models.len(), 2);
+        assert_eq!(response.models.len(), 3);
         let primary = &response.models[0];
         assert_eq!(primary.descriptor.id, PRIMARY_MODEL_ID);
         assert!(primary.descriptor.streaming);
@@ -264,9 +308,44 @@ mod tests {
         assert_eq!(primary.status, ModelInstallState::Missing);
         assert!(primary.inference_supported);
         assert!(primary.compatibility_note.contains("NeMo-Speech.cpp"));
-        let companion = &response.models[1];
+
+        let multilingual = &response.models[1];
+        assert_eq!(multilingual.descriptor.id, MULTILINGUAL_MODEL_ID);
+        assert_eq!(multilingual.descriptor.size_bytes, 741_548_352);
+        assert_eq!(
+            multilingual.descriptor.sha256,
+            "a5c435f294eea8f88ce68dd27b8c3bfea7f777cb2fbba04fcd30eaa555f429ae"
+        );
+        assert_eq!(
+            multilingual.descriptor.filename,
+            "nemotron-3.5-asr-streaming-0.6b.q8_0.gguf"
+        );
+        assert_eq!(
+            multilingual.descriptor.languages,
+            vec!["en", "zh-CN", "ja", "de", "pt", "fr", "es", "ko"]
+        );
+        assert!(multilingual.descriptor.streaming);
+        assert!(multilingual.descriptor.license.contains("OpenMDW 1.1"));
+        assert!(multilingual.inference_supported);
+        assert!(multilingual.compatibility_note.contains("v0.3.1"));
+        assert!(multilingual
+            .compatibility_note
+            .contains("manual language prompts"));
+        assert!(!multilingual.compatibility_note.contains("Auto Detect"));
+        assert!(!multilingual.descriptor.notes.contains("Auto Detect"));
+        assert!(!multilingual
+            .descriptor
+            .notes
+            .contains("automatic language detection"));
+        assert_eq!(multilingual.descriptor.sources.len(), 2);
+
+        let companion = &response.models[2];
+        assert_eq!(companion.descriptor.id, COMPANION_MODEL_ID);
         assert!(!companion.inference_supported);
         assert!(companion.compatibility_note.contains("not implemented"));
+        assert!(model_supports_inference(PRIMARY_MODEL_ID));
+        assert!(model_supports_inference(MULTILINGUAL_MODEL_ID));
+        assert!(!model_supports_inference(COMPANION_MODEL_ID));
     }
 
     #[test]

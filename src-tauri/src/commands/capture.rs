@@ -92,6 +92,7 @@ pub(crate) fn start_capture_blocking(
         source_process_id: Some(source.process_id as i64),
         source_executable: source.executable_path.clone(),
         model_id: Some(spec.model_id.clone()),
+        recognition_language: Some(settings.recognition_language.clone()),
         engine_id: DEFAULT_ENGINE_ID.to_string(),
         started_at: now_ms() as i64,
     };
@@ -102,6 +103,7 @@ pub(crate) fn start_capture_blocking(
         stream_id,
         source,
         model: spec,
+        recognition_language: settings.recognition_language.clone(),
         backend: settings.inference.backend,
         device_index: settings.inference.device_index,
         vad: settings.audio.vad.clone(),

@@ -166,6 +166,9 @@ pub fn render_txt(detail: &SessionDetail, options: &ExportOptions) -> String {
         if let Some(model) = session.model_id.as_deref() {
             out.push_str(&format!("Model: {model}\n"));
         }
+        if let Some(language) = session.recognition_language.as_deref() {
+            out.push_str(&format!("Recognition language: {language}\n"));
+        }
         if let Some(engine) = session.engine_id.as_deref() {
             out.push_str(&format!("Engine: {engine}\n"));
         }
@@ -264,6 +267,7 @@ pub fn render_json(detail: &SessionDetail, exported_at_ms: i64) -> String {
             "sourceProcessId": session.source_process_id,
             "sourceExecutable": session.source_executable,
             "modelId": session.model_id,
+            "recognitionLanguage": session.recognition_language,
             "engineId": session.engine_id,
             "startedAt": session.started_at,
             "startedAtIso": format_iso_utc(session.started_at),
@@ -399,6 +403,9 @@ mod tests {
                 ended_at: Some(1_700_000_012_500),
                 duration_ms: Some(12_500),
                 model_id: Some("nemotron-streaming-en-0.6b-q8_0".to_string()),
+                recognition_language: Some("ja".to_string()),
+                // Legacy v4 column value kept for historical rows; not exported.
+                detected_language: Some("ja".to_string()),
                 engine_id: Some("nemo-speech".to_string()),
                 status: SessionStatus::Completed,
                 segment_count: 2,
@@ -503,6 +510,8 @@ mod tests {
         assert!(with_all.contains("Source application: chrome\n"));
         assert!(with_all.contains("Source process id: 4242\n"));
         assert!(with_all.contains("Model: nemotron-streaming-en-0.6b-q8_0\n"));
+        assert!(with_all.contains("Recognition language: ja\n"));
+        assert!(!with_all.contains("Detected language"));
         assert!(with_all.contains("Engine: nemo-speech\n"));
         assert!(with_all.contains("Duration: 00:00:12.500\n"));
         assert!(with_all.contains("Status: completed\n"));
@@ -579,6 +588,8 @@ mod tests {
             value["session"]["modelId"],
             "nemotron-streaming-en-0.6b-q8_0"
         );
+        assert_eq!(value["session"]["recognitionLanguage"], "ja");
+        assert!(value["session"].get("detectedLanguage").is_none());
         assert_eq!(value["session"]["engineId"], "nemo-speech");
         assert_eq!(value["session"]["durationMs"], 12_500);
         assert_eq!(value["session"]["status"], "completed");
@@ -589,6 +600,71 @@ mod tests {
         assert_eq!(value["segments"][0]["words"][0]["confidence"], 0.98);
         assert!(value["segments"][0]["words"][1]["confidence"].is_null());
         assert_eq!(value["segments"][1]["text"], "Café déjà vu — 日本語");
+    }
+
+    #[test]
+    fn exports_preserve_unicode_for_all_supported_recognition_languages_and_metadata() {
+        let mut detail = sample_detail();
+        detail.session.recognition_language = Some("zh-CN".to_string());
+        detail.session.detected_language = Some("ja".to_string());
+        detail.session.model_id = Some("nemotron-3.5-asr-streaming-0.6b-q8_0".to_string());
+        let samples = [
+            "Hello, world.",
+            "你好，世界。",
+            "こんにちは、世界。",
+            "Hallo, Welt. Grüße aus Köln.",
+            "Olá, mundo. São Paulo.",
+            "Bonjour, le monde. Élève français.",
+            "¡Hola, mundo! Español.",
+            "안녕하세요, 세계.",
+        ];
+        detail.segments = samples
+            .iter()
+            .enumerate()
+            .map(|(index, text)| TranscriptSegmentRecord {
+                id: format!("seg-lang-{index}"),
+                segment_index: index as i64,
+                text: (*text).to_string(),
+                start_ms: index as i64 * 1000,
+                end_ms: index as i64 * 1000 + 800,
+                created_at: 1_700_000_000_000,
+                raw_text: (*text).to_string(),
+                corrected_text: None,
+                edited_text: None,
+                is_edited: false,
+                text_source: "original".to_string(),
+                words: vec![],
+            })
+            .collect();
+
+        let txt = render_txt(&detail, &ExportOptions::default());
+        for sample in samples {
+            assert!(txt.contains(sample), "TXT missing {sample}");
+        }
+        assert!(txt.contains("Recognition language: zh-CN\n"));
+        assert!(!txt.contains("Detected language"));
+
+        let srt = render_srt(&detail);
+        let vtt = render_vtt(&detail);
+        for sample in samples {
+            assert!(srt.contains(sample), "SRT missing {sample}");
+            assert!(vtt.contains(sample), "VTT missing {sample}");
+        }
+        // VTT escaping still applies to ASCII markup characters while Unicode stays intact.
+        assert!(vtt.starts_with("WEBVTT\n\n"));
+
+        let json = render_json(&detail, 1_700_000_100_000);
+        assert!(json.contains("한국어") || json.contains("안녕하세요, 세계."));
+        let value: serde_json::Value = serde_json::from_str(&json).expect("json");
+        assert_eq!(
+            value["session"]["modelId"],
+            "nemotron-3.5-asr-streaming-0.6b-q8_0"
+        );
+        assert_eq!(value["session"]["recognitionLanguage"], "zh-CN");
+        assert!(value["session"].get("detectedLanguage").is_none());
+        for (index, sample) in samples.iter().enumerate() {
+            assert_eq!(value["segments"][index]["text"], *sample);
+        }
     }
 
     #[test]

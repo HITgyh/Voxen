@@ -14,9 +14,15 @@ import {
 import {
   formatDurationMs,
   formatSegmentRange,
-  modelSelectionId,
   shortId,
 } from "../../services/format";
+import {
+  RECOGNITION_LANGUAGE_CODES,
+  isModelLicenseAccepted,
+  normalizeRecognitionLanguage,
+  recognitionLanguageDisplayName,
+  routedModelForSettings,
+} from "../../services/recognitionLanguages";
 import {
   openSettingsSection,
   toAppError,
@@ -74,12 +80,9 @@ export function LivePage() {
   const streamContainerRef = useRef<HTMLDivElement | null>(null);
   const sourcePickerRef = useRef<HTMLDivElement | null>(null);
   const [overlayActionError, setOverlayActionError] = useState<string | null>(null);
+  const [languageError, setLanguageError] = useState<string | null>(null);
 
-  const selectedModelId = models
-    ? modelSelectionId(settings?.model.selection ?? "auto", models.defaultModelId)
-    : null;
-  const selectedModel =
-    models?.models.find((model) => model.id === selectedModelId) ?? models?.models[0];
+  const selectedModel = routedModelForSettings(models, settings?.recognitionLanguage);
 
   const engine = useAsrEngine({
     modelId: selectedModel?.id ?? null,
@@ -164,14 +167,9 @@ export function LivePage() {
     ? friendlyApplicationName(selectedDisplaySource)
     : "";
 
-  const licenseAccepted =
-    !selectedModel.license.includes("NVIDIA Open Model License") ||
-    settings.onboarding.acceptedModelIds.includes(selectedModel.id) ||
-    settings.onboarding.modelNoticeAccepted;
+  const licenseAccepted = isModelLicenseAccepted(selectedModel, settings);
   const modelUnavailable =
-    selectedModel.id !== models.defaultModelId ||
-    !selectedModel.installed ||
-    !licenseAccepted;
+    !selectedModel.inferenceSupported || !selectedModel.installed || !licenseAccepted;
   const asrState = status?.state ?? "unloaded";
   const asrError = asrState === "error";
   const asrLoading = ["loading_runtime", "loading_model", "stopping"].includes(asrState);
@@ -190,6 +188,22 @@ export function LivePage() {
   async function handleSelectSource(applicationId: string) {
     if (!applicationId) return;
     await capture.selectSource(applicationId);
+  }
+
+  async function handleRecognitionLanguageChange(value: string) {
+    if (!settings) return;
+    const next = normalizeRecognitionLanguage(value);
+    if (next === normalizeRecognitionLanguage(settings.recognitionLanguage)) return;
+    if (captureRunning) {
+      setLanguageError(t("recognitionLanguage.recordingLock"));
+      return;
+    }
+    setLanguageError(null);
+    try {
+      await store.saveSettings({ ...settings, recognitionLanguage: next });
+    } catch (cause) {
+      setLanguageError(toAppError(cause).message);
+    }
   }
 
   function handleSourceListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -302,6 +316,7 @@ export function LivePage() {
   const transcriptHasContent =
     engine.transcript.finals.length > 0 || engine.transcript.partial !== null;
   const friendlyActiveName = sourceLabel || t("live.transcriptPlaceholderApp");
+  const recognitionLanguage = normalizeRecognitionLanguage(settings.recognitionLanguage);
 
   return (
     <div className="live-page live-page--simple">
@@ -504,6 +519,33 @@ export function LivePage() {
           </div>
         </div>
         <p className="action-hint live-subtitle-hint">{t("live.simple.subtitlesHint")}</p>
+        {modelUnavailable && (
+          <div className="notice notice--soft compact-notice live-language-notice" role="status">
+            <Icon name="alert" size={15} />
+            <span>
+              {t("recognitionLanguage.missingModel", {
+                language: recognitionLanguageDisplayName(recognitionLanguage, t),
+                model: selectedModel.name,
+              })}
+            </span>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => void openModelSettings()}
+            >
+              {t("live.simple.openModelManager")}
+            </button>
+          </div>
+        )}
+        {languageError && (
+          <div className="notice notice--danger compact-notice" role="alert">
+            <Icon name="alert" size={15} />
+            <span>{languageError}</span>
+            <Button size="sm" variant="ghost" onClick={() => setLanguageError(null)}>
+              {t("common.dismiss")}
+            </Button>
+          </div>
+        )}
         {overlayActionError && (
           <div className="notice notice--danger compact-notice" role="alert">
             <Icon name="alert" size={15} />
@@ -563,15 +605,45 @@ export function LivePage() {
             <div className="eyebrow">{t("live.simple.transcriptEyebrow")}</div>
             <h2 className="card__title">{t("live.simple.transcriptTitle")}</h2>
           </div>
-          <div className="transcript-card__legend">
-            <span className="legend-item">
-              <span className="legend-swatch legend-swatch--partial" />
-              {t("live.provisional")}
+          <div className="transcript-card__header-side">
+            <label className="recognition-language-select">
+              <span>{t("recognitionLanguage.label")}</span>
+              <select
+                className="select recognition-language-select__control"
+                aria-label={t("recognitionLanguage.label")}
+                value={recognitionLanguage}
+                disabled={captureRunning || capture.busyAction !== null}
+                title={
+                  captureRunning
+                    ? t("recognitionLanguage.recordingLock")
+                    : t("recognitionLanguage.appliesNextSession")
+                }
+                onChange={(event) =>
+                  void handleRecognitionLanguageChange(event.target.value)
+                }
+              >
+                {RECOGNITION_LANGUAGE_CODES.map((code) => (
+                  <option key={code} value={code}>
+                    {t(`recognitionLanguage.${code}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span className="recognition-language-hint">
+              {captureRunning
+                ? t("recognitionLanguage.recordingLock")
+                : t("recognitionLanguage.appliesNextSession")}
             </span>
-            <span className="legend-item">
-              <span className="legend-swatch legend-swatch--final" />
-              {t("dashboard.confirmed")}
-            </span>
+            <div className="transcript-card__legend">
+              <span className="legend-item">
+                <span className="legend-swatch legend-swatch--partial" />
+                {t("live.provisional")}
+              </span>
+              <span className="legend-item">
+                <span className="legend-swatch legend-swatch--final" />
+                {t("dashboard.confirmed")}
+              </span>
+            </div>
           </div>
         </header>
 

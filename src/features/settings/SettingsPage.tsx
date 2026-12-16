@@ -14,6 +14,11 @@ import {
   verticalJustify,
 } from "../../services/subtitleStyle";
 import {
+  RECOGNITION_LANGUAGE_CODES,
+  normalizeRecognitionLanguage,
+  routedModelForSettings,
+} from "../../services/recognitionLanguages";
+import {
   toAppError,
   type AppError,
   type AppSettings,
@@ -71,6 +76,7 @@ export function SettingsPage() {
       if (!prev) return settings;
       return {
         ...prev,
+        recognitionLanguage: settings.recognitionLanguage,
         subtitle: settings.subtitle,
         window: settings.window,
         startup: { ...prev.startup, startWithWindows: settings.startup.startWithWindows },
@@ -107,10 +113,8 @@ export function SettingsPage() {
   if (!settings || !draft || !models || !appInfo || !storageInfo) return null;
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings);
-  const selectedModelId =
-    draft.model.selection === "auto" ? models.defaultModelId : draft.model.selection;
   const selectedModel =
-    models.models.find((model) => model.id === selectedModelId) ?? models.models[0];
+    routedModelForSettings(models, draft.recognitionLanguage) ?? models.models[0];
 
   function patch(next: Partial<AppSettings>) {
     setDraft((prev) => (prev ? { ...prev, ...next } : prev));
@@ -302,34 +306,37 @@ export function SettingsPage() {
                 <span className="field__label">{t("settings.recognition.language")}</span>
                 <select
                   className="select"
-                  value="en"
-                  disabled
+                  value={normalizeRecognitionLanguage(draft.recognitionLanguage)}
+                  onChange={(event) =>
+                    patch({
+                      recognitionLanguage: normalizeRecognitionLanguage(event.target.value),
+                    })
+                  }
                   aria-label={t("settings.recognition.language")}
                 >
-                  <option value="en">{t("settings.recognition.english")}</option>
+                  {RECOGNITION_LANGUAGE_CODES.map((code) => (
+                    <option key={code} value={code}>
+                      {t(`recognitionLanguage.${code}`)}
+                    </option>
+                  ))}
                 </select>
                 <span className="field__hint">{t("settings.recognition.languageHint")}</span>
               </label>
 
-              <label className="field">
-                <span className="field__label">{t("dashboard.asrModel")}</span>
-                <select
-                  className="select"
-                  value={draft.model.selection}
-                  onChange={(event) => patch({ model: { selection: event.target.value } })}
-                >
-                  <option value="auto">
-                    Automatic — {models.models.find((model) => model.id === models.defaultModelId)?.name}
-                  </option>
-                  {models.models.map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.name} — {model.role}
-                    </option>
-                  ))}
-                </select>
+              <div className="field">
+                <span className="field__label">{t("settings.recognition.routedModel")}</span>
+                <div className="model-routed-value">{selectedModel?.name ?? "—"}</div>
                 <span className="field__hint">{t("settings.recognition.modelHint")}</span>
-              </label>
+              </div>
             </div>
+
+            {selectedModel && selectedModel.id !== models.defaultModelId &&
+              (!selectedModel.installed || !selectedModel.inferenceSupported) && (
+                <div className="notice notice--soft compact-notice">
+                  <Icon name="alert" size={15} />
+                  <span>{t("settings.recognition.multilingualModelNote")}</span>
+                </div>
+              )}
 
             {selectedModel && (
               <div className="model-summary">

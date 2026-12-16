@@ -115,6 +115,24 @@ mod tests {
     }
 
     #[test]
+    fn legacy_auto_recognition_language_repairs_to_english_on_load() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("settings.json");
+        fs::write(
+            &path,
+            r#"{"language":"zh-CN","recognitionLanguage":"auto"}"#,
+        )
+        .expect("write legacy settings");
+        let store = SettingsStore::new(path.clone());
+        let loaded = store.load().expect("load");
+        assert_eq!(loaded.language, "zh-CN");
+        assert_eq!(loaded.recognition_language, "en");
+        store.save(&loaded).expect("save repaired");
+        let reloaded = store.load().expect("reload");
+        assert_eq!(reloaded.recognition_language, "en");
+    }
+
+    #[test]
     fn save_clamps_values_through_sanitize_on_reload() {
         let dir = tempdir().expect("tempdir");
         let path = dir.path().join("settings.json");

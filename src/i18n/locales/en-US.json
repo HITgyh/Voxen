@@ -44,7 +44,7 @@
     "capture_busy": "A live capture session is already active. Stop it before starting another.",
     "engine_busy": "The ASR engine is busy. Wait for the current operation to finish or stop transcription.",
     "model_in_use": "Unload the ASR model before removing it.",
-    "model_not_installed": "The model file is not installed. Download it from the Models section in Settings.",
+    "model_not_installed": "The model required for the selected recognition language is not installed. Open Settings > Models (Model Manager) to download it; Voxen will not fall back to another model.",
     "license_not_accepted": "Review and accept the model license before downloading or loading this model.",
     "unsupported_audio_mode": "Voxen only captures a selected application's process tree. System-wide loopback and microphone capture are not used.",
     "no_confirmed_source": "No application source is selected yet. Choose an application in Live Transcript or Quick Panel.",
@@ -64,7 +64,8 @@
     "settings_error": "The settings could not be saved.",
     "internal_error": "An internal error occurred.",
     "asr_stop_timeout": "Speech recognition did not stop in time.",
-    "source_change_while_capturing": "Stop transcription before changing the audio source. The current session will be finalized safely first."
+    "source_change_while_capturing": "Stop transcription before changing the audio source. The current session will be finalized safely first.",
+    "language_change_while_capturing": "Stop transcription before changing the recognition language. The current session keeps its language and model; the new selection applies to the next session."
   },
   "navigation": {
     "dashboard": {
@@ -188,13 +189,14 @@
       "aria": "Resize overlay",
       "title": "Drag to resize overlay"
     },
-    "close": "Hide floating subtitles"
+    "close": "Hide floating subtitles",
+    "previewLatest": "Voxen turns live speech into clear, local captions."
   },
   "dashboard": {
     "eyebrow": "Local speech workspace",
     "titleLine1": "Your screen,",
     "titleLine2": "transcribed locally.",
-    "heroCopy": "Voxen turns live English speech from your chosen application into accurate captions on this PC. No cloud upload, no account, no chatbot detour.",
+    "heroCopy": "Voxen turns live speech from your chosen application into accurate captions on this PC. No cloud upload, no account, no chatbot detour.",
     "openLive": "Open live transcript",
     "reviewSettings": "Review settings",
     "phase6": "Phase 6 · Workflow ready",
@@ -549,7 +551,8 @@
     "exportVersionOriginal": "original ASR text",
     "confirmDeleteSessionAria": "Confirm delete session",
     "deleteConfirm": "Delete this session and all {count} saved segments? This cannot be undone.",
-    "editText": "Edit text"
+    "editText": "Edit text",
+    "recognitionLanguage": "Recognition language"
   },
   "settings": {
     "saved": "Settings saved to this PC.",
@@ -590,19 +593,19 @@
       "title": "Interface language",
       "subtitle": "Choose the language used by Voxen windows, tray menu, dialogs and notifications.",
       "label": "Application language",
-      "hint": "Interface language only. Speech recognition remains English and recognized transcript text is never changed or translated.",
+      "hint": "Interface language only. It does not change the recognition language and never translates recognized transcript text.",
       "applyHint": "The interface language switches immediately and synchronizes across all windows, tray and Quick Panel once saved."
     },
     "recognition": {
       "eyebrow": "Recognition",
-      "title": "Model & inference",
-      "subtitle": "Choose the default ASR model and inference backend. Download, verification and loading controls live in the Models section.",
+      "title": "Recognition language & inference",
+      "subtitle": "Choose the spoken language to recognize and the inference backend. Manual English uses the existing English model; Simplified Chinese, Japanese, German, Portuguese, French, Spanish and Korean use Nemotron 3.5. Manage downloads in Model Manager.",
       "language": "Recognition language",
       "english": "English",
-      "languageHint": "English recognition is fixed in this build. Interface language does not affect ASR.",
+      "languageHint": "Model routing is explicit: English uses Nemotron Speech Streaming EN 0.6B; Simplified Chinese, Japanese, German, Portuguese, French, Spanish and Korean use Nemotron 3.5 ASR Streaming 0.6B. Transcripts stay in the spoken language — no translation.",
       "model": "ASR model",
       "auto": "Automatic — {name}",
-      "modelHint": "Manual selection is validated against the model registry.",
+      "modelHint": "The routed model is selected by the recognition language. Download, verify, load or remove models in Model Manager.",
       "runtime": "Runtime",
       "license": "License",
       "streaming": "Streaming",
@@ -614,7 +617,9 @@
       "backendCpu": "CPU",
       "backendCudaHint": "CUDA device detected: {gpu}. CPU fallback stays available.",
       "backendCpuHint": "No CUDA device detected. Voxen will use CPU inference when available.",
-      "autoOption": "Automatic"
+      "autoOption": "Automatic",
+      "routedModel": "Routed model",
+      "multilingualModelNote": "Simplified Chinese, Japanese, German, Portuguese, French, Spanish and Korean require the Nemotron 3.5 model (~707 MiB) to be downloaded and its license accepted in Model Manager."
     },
     "audio": {
       "eyebrow": "Audio",
@@ -783,7 +788,7 @@
     "about": {
       "eyebrow": "About",
       "title": "About Voxen",
-      "subtitle": "Local-first, ASR-first English transcription for Windows applications.",
+      "subtitle": "Local-first, ASR-first multilingual transcription for Windows applications.",
       "versionMeta": "Version {version} · {platform} · {phase}",
       "localOnly": "Local only",
       "recognition": "Recognition",
@@ -843,7 +848,7 @@
     "checksumVerified": "Checksum verified",
     "checksumMismatch": "Checksum mismatch",
     "verificationFailed": "Verification failed: {detail}",
-    "otherLoaded": "Another model is currently loaded. Unload it before loading this one; active sessions are never interrupted.",
+    "otherLoaded": "Switching loads the selected model through the single ASR worker. Stop transcription first; active sessions are never interrupted.",
     "loadedNotice": "Loaded {name}{backend}.",
     "unloadedNotice": "ASR model unloaded.",
     "licenseAcceptedNotice": "License accepted for {name}.",
@@ -867,7 +872,9 @@
     "unloadFirstTitle": "Unload the active model first; active sessions are never interrupted.",
     "loadDisabledNotSupported": "Inference is not implemented for this model in this build.",
     "stopRemoveTitle": "Stop transcription before removing a model file.",
-    "acceptFirstTitle": "Accept the license before downloading"
+    "acceptFirstTitle": "Accept the license before downloading",
+    "activeForLanguage": "Active",
+    "activeForLanguageHint": "Selected automatically by the current recognition language."
   },
   "vocab": {
     "eyebrow": "Vocabulary",
@@ -968,7 +975,7 @@
     "followLatest": "Follow latest",
     "overlayNotice": "Opening, hiding, moving, or restyling the overlay never stops audio capture, VAD, or ASR. Closing the overlay hides it; use Hide overlay or restore it here at any time.",
     "liveCaptions": "Live captions",
-    "englishTranscript": "English transcript",
+    "englishTranscript": "Multilingual transcript",
     "provisional": "Provisional",
     "confirmed": "Confirmed",
     "audioFormatBadge": "16 kHz mono float32",
@@ -1218,7 +1225,7 @@
       "stoppedTitle": "Capture stopped",
       "stoppedCopy": "Check the error above, then start listening again with the selected source.",
       "transcriptEyebrow": "Live captions",
-      "transcriptTitle": "English transcript",
+      "transcriptTitle": "Live transcript",
       "sourceChangedNotice": "Stop Listening before choosing a different audio source.",
       "availableApplications": "Available applications",
       "selectedSource": "Selected source",
@@ -1228,7 +1235,8 @@
       "noApplicationsAvailable": "No applications available",
       "startPlaybackToDiscover": "Start playback in an application to discover audio sources.",
       "previouslySelectedUnavailable": "Previously selected application unavailable"
-    }
+    },
+    "modelUnsupportedInference": "Inference is not implemented for this model in this build."
   },
   "quickPanel": {
     "title": "Voxen Quick Panel",
@@ -1291,5 +1299,19 @@
       "settings": "Open Settings",
       "language": "Language"
     }
+  },
+  "recognitionLanguage": {
+    "label": "Recognition language",
+    "en": "English",
+    "zh-CN": "简体中文",
+    "ja": "日本語",
+    "de": "Deutsch",
+    "pt": "Português",
+    "fr": "Français",
+    "es": "Español",
+    "ko": "한국어",
+    "appliesNextSession": "Applies to the next transcription session.",
+    "recordingLock": "Stop transcription to change the recognition language. This session keeps its language.",
+    "missingModel": "The model needed for {language} ({model}) is not installed or its license is not accepted. Open Model Manager to download it or accept its license. Voxen will not silently fall back to another model."
   }
 }

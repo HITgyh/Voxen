@@ -11,6 +11,12 @@ import {
   selectableApplicationSources,
 } from "../services/applicationSelection";
 import {
+  RECOGNITION_LANGUAGE_CODES,
+  isModelLicenseAccepted,
+  normalizeRecognitionLanguage,
+  routedModelForSettings,
+} from "../services/recognitionLanguages";
+import {
   getAsrStatus,
   getCaptureStatus,
   getOverlayState,
@@ -154,21 +160,32 @@ export function QuickPanelApp() {
   const confirmedValid = Boolean(savedAppId && confirmedSource?.captureSupported);
   const sourceUnavailable = Boolean(savedAppId) && !confirmedValid;
 
-  const selectedModelId =
-    settings?.model.selection === "auto"
-      ? (models?.defaultModelId ?? "")
-      : (settings?.model.selection ?? "");
-  const modelInfo =
-    models?.models.find((model) => model.id === selectedModelId) ?? models?.models[0];
-  const licenseOk = Boolean(
-    modelInfo &&
-      (!modelInfo.license.includes("NVIDIA Open Model License") ||
-        settings?.onboarding.acceptedModelIds.includes(modelInfo.id) ||
-        (modelInfo.id === models?.defaultModelId && settings?.onboarding.modelNoticeAccepted)),
-  );
+  const modelInfo = routedModelForSettings(models, settings?.recognitionLanguage);
+  const licenseOk = Boolean(modelInfo && settings && isModelLicenseAccepted(modelInfo, settings));
   const modelUnavailable = Boolean(
     !modelInfo || !modelInfo.installed || !licenseOk || !modelInfo.inferenceSupported,
   );
+
+  async function handleRecognitionLanguageChange(value: string) {
+    if (!settings) return;
+    const next = normalizeRecognitionLanguage(value);
+    if (next === normalizeRecognitionLanguage(settings.recognitionLanguage)) return;
+    if (captureActive) {
+      setError(t("recognitionLanguage.recordingLock"));
+      return;
+    }
+    setBusy("recognition-language");
+    setError(null);
+    setNotice(null);
+    try {
+      const saved = await saveSettings({ ...settings, recognitionLanguage: next });
+      setSettings(saved);
+    } catch (cause) {
+      setError(toAppError(cause).message);
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function persistSourceSelection(source: ApplicationSource) {
     if (!settings) return;
@@ -447,6 +464,24 @@ export function QuickPanelApp() {
         >
           {t("quickPanel.v2.settings")}
         </button>
+        <select
+          className="quick-panel__language quick-panel__language--recognition"
+          aria-label={t("recognitionLanguage.label")}
+          title={
+            captureActive
+              ? t("recognitionLanguage.recordingLock")
+              : t("recognitionLanguage.appliesNextSession")
+          }
+          value={normalizeRecognitionLanguage(settings.recognitionLanguage)}
+          disabled={captureActive || busy !== null}
+          onChange={(event) => void handleRecognitionLanguageChange(event.target.value)}
+        >
+          {RECOGNITION_LANGUAGE_CODES.map((code) => (
+            <option key={code} value={code}>
+              {t(`recognitionLanguage.${code}`)}
+            </option>
+          ))}
+        </select>
         <select
           className="quick-panel__language"
           aria-label={t("quickPanel.v2.language")}

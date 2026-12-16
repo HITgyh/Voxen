@@ -270,7 +270,12 @@ pub struct OnboardingSettings {
 pub struct AppSettings {
     pub version: u32,
     pub theme: ThemePreference,
+    /// Interface locale (`en-US` or `zh-CN`), independent from ASR recognition.
     pub language: String,
+    /// Manually selected ASR recognition language: `en` (default), `zh-CN`,
+    /// `ja`, `de`, `pt`, `fr`, `es`, or `ko`. Independent from the interface
+    /// locale.
+    pub recognition_language: String,
     pub audio: AudioSettings,
     pub model: ModelSettings,
     pub inference: InferenceSettings,
@@ -289,6 +294,7 @@ impl Default for AppSettings {
             version: CURRENT_SETTINGS_VERSION,
             theme: ThemePreference::System,
             language: default_language(),
+            recognition_language: crate::language::DEFAULT_RECOGNITION_LANGUAGE.to_string(),
             audio: AudioSettings::default(),
             model: ModelSettings::default(),
             inference: InferenceSettings::default(),
@@ -308,9 +314,9 @@ impl AppSettings {
     /// Model selection is validated against the registry by the command layer.
     pub fn sanitize(&mut self) {
         self.version = CURRENT_SETTINGS_VERSION;
-        // Interface locale only; ASR recognition language remains English.
-        // Legacy settings stored "en"; migrate it to "en-US" without touching
-        // any other preference.
+        // Interface locale only; ASR recognition language is a separate manual
+        // setting below. Legacy settings stored "en"; migrate it to "en-US"
+        // without touching any other preference.
         let language = self.language.trim();
         self.language = if language == "en" {
             DEFAULT_LANGUAGE.to_string()
@@ -319,6 +325,10 @@ impl AppSettings {
         } else {
             DEFAULT_LANGUAGE.to_string()
         };
+
+        // Recognition language is independent from the interface language.
+        self.recognition_language =
+            crate::language::sanitize_recognition_language(&self.recognition_language);
 
         let selection = self.model.selection.trim().to_string();
         if selection.is_empty() {
@@ -440,8 +450,69 @@ mod tests {
         settings.sanitize();
         assert_eq!(settings, before);
         assert_eq!(settings.language, "en-US");
+        assert_eq!(settings.recognition_language, "en");
         assert_eq!(settings.model.selection, "auto");
         assert_eq!(settings.audio.mode, AudioMode::Application);
+    }
+
+    #[test]
+    fn multilingual_license_requires_its_own_explicit_acceptance() {
+        let mut settings = AppSettings::default();
+        // Legacy English notice acceptance covers only the original English model.
+        settings.onboarding.model_notice_accepted = true;
+        assert!(settings.accepts_model_license(crate::models::PRIMARY_MODEL_ID));
+        assert!(!settings.accepts_model_license(crate::models::MULTILINGUAL_MODEL_ID));
+
+        settings
+            .onboarding
+            .accepted_model_ids
+            .push(crate::models::MULTILINGUAL_MODEL_ID.to_string());
+        assert!(settings.accepts_model_license(crate::models::MULTILINGUAL_MODEL_ID));
+        assert!(!settings.accepts_model_license(crate::models::COMPANION_MODEL_ID));
+    }
+
+    #[test]
+    fn recognition_language_is_separate_from_interface_locale_and_round_trips() {
+        // Legacy settings without the field default to English for compatibility.
+        let legacy = r#"{"language":"zh-CN","theme":"dark"}"#;
+        let decoded: AppSettings = serde_json::from_str(legacy).expect("legacy decode");
+        assert_eq!(decoded.language, "zh-CN");
+        assert_eq!(decoded.recognition_language, "en");
+
+        for value in ["en", "zh-CN", "ja", "de", "pt", "fr", "es", "ko"] {
+            let mut settings = AppSettings {
+                language: "zh-CN".to_string(),
+                recognition_language: value.to_string(),
+                ..AppSettings::default()
+            };
+            settings.sanitize();
+            assert_eq!(settings.recognition_language, value);
+            // Changing the interface locale never changes recognition language.
+            settings.language = "en-US".to_string();
+            settings.sanitize();
+            assert_eq!(settings.recognition_language, value);
+            let json = serde_json::to_value(&settings).expect("serialize");
+            assert_eq!(json["recognitionLanguage"], value);
+            assert_eq!(json["language"], "en-US");
+        }
+
+        // Unknown values and the removed auto-detection value fall back to English.
+        for legacy_value in ["klingon", "auto", "", "AUTO"] {
+            let mut invalid = AppSettings {
+                recognition_language: legacy_value.to_string(),
+                ..AppSettings::default()
+            };
+            invalid.sanitize();
+            assert_eq!(invalid.recognition_language, "en", "{legacy_value:?}");
+        }
+
+        // A persisted v0.2 Phase 10 JSON containing auto is repaired on load.
+        let old = r#"{"language":"zh-CN","recognitionLanguage":"auto"}"#;
+        let mut decoded: AppSettings = serde_json::from_str(old).expect("old decode");
+        assert_eq!(decoded.recognition_language, "auto");
+        decoded.sanitize();
+        assert_eq!(decoded.recognition_language, "en");
+        assert_eq!(decoded.language, "zh-CN");
     }
 
     #[test]

@@ -128,16 +128,37 @@ pub struct NemoRecognizer {
 impl NemoRecognizer {
     /// Create a streaming recognition session. The returned stream borrows this
     /// recognizer, guaranteeing the recognizer outlives the native stream.
-    pub fn start_stream(&self, word_timestamps: bool) -> Result<NemoStream<'_>, AppError> {
+    ///
+    /// `language_code` is the exact NeMo-Speech.cpp manual prompt key (for
+    /// example `en-US`, `zh-CN`, `ja-JP`) or `None` to keep the runtime default.
+    /// The English-only model ignores language prompts and is passed `None`;
+    /// the multilingual model always receives an explicit manual locale.
+    pub fn start_stream(
+        &self,
+        word_timestamps: bool,
+        language_code: Option<&str>,
+    ) -> Result<NemoStream<'_>, AppError> {
         let mut options: RecognitionOptions = self.library.default_recognition_options();
         options.interim_results = true;
         options.enable_word_time_offsets = word_timestamps;
         options.enable_automatic_punctuation = true;
-        // The English model uses its default language prompt; leave language_code null.
+        let language_c = match language_code.filter(|code| !code.trim().is_empty()) {
+            Some(code) => Some(CString::new(code.trim()).map_err(|_| {
+                AppError::invalid_input("Recognition language code contains an interior NUL byte.")
+            })?),
+            None => None,
+        };
+        options.language_code = language_c
+            .as_ref()
+            .map(|code| code.as_ptr())
+            .unwrap_or(std::ptr::null());
 
         let mut ptr: *mut NemoStreamOpaque = std::ptr::null_mut();
+        // The C ABI copies the options synchronously; `language_c` must stay alive
+        // until the call returns.
         let status =
             unsafe { (self.library.api.streaming_recognize)(self.ptr, &options, &mut ptr) };
+        drop(language_c);
         if status != NEMO_SPEECH_ASR_OK {
             let message = self.library.last_error();
             return Err(status_to_error(
@@ -334,7 +355,7 @@ mod tests {
         let recognizer = runtime
             .create_recognizer(&model, 0)
             .expect("create recognizer");
-        let stream = recognizer.start_stream(true).expect("start stream");
+        let stream = recognizer.start_stream(true, None).expect("start stream");
         let chunk = 16_000usize * 160 / 1000;
         let mut all = Vec::new();
         for (index, piece) in audio.samples.chunks(chunk).enumerate() {

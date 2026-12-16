@@ -160,3 +160,29 @@ No audio spooling to disk occurs in live capture (bounded 30 s in-memory ring bu
   non-48 kHz endpoint configurations, clean Windows VM with no preinstalled Visual C++ runtime.
 - **Clean-machine installer validation:** **NOT TESTED**; installer was validated by local install
   over an existing per-user installation on the reference machine.
+
+## 10. Phase 10 multilingual addendum (v0.2.0)
+
+Validated on the same reference machine (i5-13400F / 32 GB / RTX 4060 Ti 8 GB / Windows 11):
+
+- **Models (manual selection only):** English uses Nemotron Streaming EN 0.6B Q8_0 (Phase 9
+  requirements unchanged). Simplified Chinese, Japanese, German, Portuguese, French, Spanish and
+  Korean require Nemotron 3.5 ASR Streaming 0.6B Q8_0 (~707 MiB download; ~1.35 GiB total if both
+  models are installed) and its NVIDIA Open Model License (OpenMDW 1.1) acceptance. There is no
+  automatic language detection.
+- **VRAM / desktop baseline:** during manual Nemotron 3.5 CUDA inference, total `nvidia-smi` GPU
+  memory used was ~7.3–7.5 GiB (peak 7,486 MiB) on the 8 GB reference card. The desktop/background
+  GPU baseline with no Voxen GPU process was ~6.27–6.48 GiB across checks, so observed Voxen
+  incremental usage was roughly 1.0–1.2 GiB, leaving ~0.7 GiB free in that environment. Headroom
+  depends on other GPU applications; 8 GB completed validation, <8 GB VRAM was NOT TESTED, and
+  minimum VRAM for the multilingual model is not established. Close GPU-heavy background apps if
+  CUDA allocation fails on an 8 GB card.
+- **System RAM:** process RSS during manual CUDA validation peaked ~606.5 MB; historical CPU probe
+  ~1.07 GB. 8/16 GB system RAM machines remain untested.
+- **CPU:** explicit CPU mode was probed on Nemotron 3.5 on the reference CPU (compute RTF
+  ~0.36–0.39, RSS ~1.07 GB in historical probe cases). CPU is not a release requirement; low-end
+  CPU performance is untested.
+- **Audio capture:** Phase 10 FLEURS language/hardware validation used the offline WAV test
+  harness; live WASAPI process-loopback architecture is unchanged from Phase 9. Per-language live
+  WASAPI capture was not rerun in Phase 10.
+- Details/measurements: `validation/phase10/README.md` and `docs/MULTILINGUAL_MODEL_GUIDE.md`.

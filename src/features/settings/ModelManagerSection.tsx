@@ -7,6 +7,11 @@ import { SectionCard } from "../../components/SectionCard";
 import { StatusPill } from "../../components/StatusPill";
 import { formatBytes } from "../../services/format";
 import {
+  isModelLicenseAccepted,
+  recognitionLanguageDisplayName,
+  routedModelId,
+} from "../../services/recognitionLanguages";
+import {
   acceptModelLicense,
   cancelModelDownload,
   downloadModel,
@@ -153,12 +158,10 @@ export function ModelManagerSection() {
     asrStatus && (asrStatus.modelReady || asrStatus.engineLoaded) ? asrStatus.modelId : null;
 
   function licenseAccepted(model: ModelInfo): boolean {
-    if (!model.license.includes("NVIDIA Open Model License")) return true;
-    return (
-      settings!.onboarding.acceptedModelIds.includes(model.id) ||
-      (model.id === models!.defaultModelId && settings!.onboarding.modelNoticeAccepted)
-    );
+    return isModelLicenseAccepted(model, settings!);
   }
+
+  const activeModelId = routedModelId(settings.recognitionLanguage);
 
   async function handleRefresh() {
     setError(null);
@@ -329,11 +332,14 @@ export function ModelManagerSection() {
             {modelLoadedName ? ` · ${modelLoadedName}` : " · no model loaded"}
           </div>
           <div className="field__hint">
-            Preference: {settings.inference.backend} ·{" "}
+            {t("models.preference", { preference: settings.inference.backend })} ·{" "}
             {asrStatus?.cudaRuntimeAvailable
               ? t("models.cudaAvailable")
               : t("models.cudaUnavailable")}
-            {captureActive ? " · Transcription is active (model changes locked)" : ""}
+            {" · "}
+            {t("recognitionLanguage.label")}:{" "}
+            {recognitionLanguageDisplayName(settings.recognitionLanguage, t)}
+            {captureActive ? ` · ${t("models.captureActiveLock")}` : ""}
           </div>
         </div>
         {loadedModelId && (
@@ -374,6 +380,7 @@ export function ModelManagerSection() {
           const verification = verifications[model.id];
           const accepted = licenseAccepted(model);
           const isLoaded = loadedModelId === model.id;
+          const isActiveForLanguage = activeModelId === model.id;
           const otherLoaded = loadedModelId !== null && !isLoaded;
           const engineLoading =
             asrStatus !== null &&
@@ -404,14 +411,20 @@ export function ModelManagerSection() {
                 <div className="model-card__pills">
                   <StatusPill tone={model.installed ? "good" : model.status === "size_mismatch" ? "warn" : "muted"}>
                     {model.installed
-                      ? "Installed"
+                      ? t("models.installed")
                       : model.status === "size_mismatch"
                         ? t("models.sizeMismatch")
                         : t("models.notDownloaded")}
                   </StatusPill>
                   {isLoaded && (
                     <StatusPill tone="accent">
-                      Loaded{asrStatus?.activeBackend ? ` · ${asrStatus.activeBackend.toUpperCase()}` : ""}
+                      {t("models.loaded")}
+                      {asrStatus?.activeBackend ? ` · ${asrStatus.activeBackend.toUpperCase()}` : ""}
+                    </StatusPill>
+                  )}
+                  {isActiveForLanguage && (
+                    <StatusPill tone="good" dot={false}>
+                      {t("models.activeForLanguage")}
                     </StatusPill>
                   )}
                   <StatusPill tone={model.inferenceSupported ? "good" : "warn"} dot={false}>
@@ -434,7 +447,10 @@ export function ModelManagerSection() {
                   <strong>{t("settings.recognition.streaming")}</strong> {model.streaming ? t("models.native") : t("models.offlineOnly")}
                 </span>
                 <span>
-                  <strong>{t("models.languages")}</strong> {model.languages.join(", ")}
+                  <strong>{t("models.languages")}</strong>{" "}
+                  {model.languages
+                    .map((code) => `${recognitionLanguageDisplayName(code, t)} (${code})`)
+                    .join(", ")}
                 </span>
                 <span>
                   <strong>{t("settings.recognition.license")}</strong> {model.license}{" "}
@@ -586,7 +602,7 @@ export function ModelManagerSection() {
                   >
                     {download && (download.phase === "failed" || download.phase === "cancelled")
                       ? t("models.retryDownload")
-                      : "Download"}
+                      : t("models.download")}
                   </Button>
                 ) : (
                   <Button
@@ -618,18 +634,15 @@ export function ModelManagerSection() {
                           !model.inferenceSupported ||
                           activeBlocked ||
                           engineLoading ||
-                          otherLoaded ||
                           !accepted ||
                           busyKey !== null
                         }
                         title={
                           !model.inferenceSupported
                             ? t("models.loadDisabledNotSupported")
-                            : otherLoaded
-                              ? t("models.unloadFirstTitle")
-                              : activeBlocked
-                                ? t("models.lockTitle")
-                                : undefined
+                            : activeBlocked
+                              ? t("models.lockTitle")
+                              : undefined
                         }
                       >
                         {model.inferenceSupported ? t("models.loadModel") : t("models.inferenceNotImplemented")}
@@ -654,6 +667,9 @@ export function ModelManagerSection() {
                   </>
                 )}
               </div>
+              {isActiveForLanguage && (
+                <div className="field__hint">{t("models.activeForLanguageHint")}</div>
+              )}
               {otherLoaded && (
                 <div className="field__hint">{t("models.otherLoaded")}</div>
               )}

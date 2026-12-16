@@ -8,7 +8,7 @@ use crate::asr::types::AsrStatus;
 use crate::asr::worker::{ModelLoadSpec, WavJob};
 use crate::audio::wav::read_mono_16k_wav;
 use crate::error::AppError;
-use crate::models::PRIMARY_MODEL_ID;
+use crate::models::{model_supports_inference, PRIMARY_MODEL_ID};
 use crate::AppState;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -28,18 +28,21 @@ pub(crate) fn selected_model_spec(
     model_id: Option<&str>,
 ) -> Result<ModelLoadSpec, AppError> {
     let settings = state.settings_snapshot();
-    let selection = model_id
-        .map(str::to_string)
-        .unwrap_or_else(|| settings.model.selection.clone());
-    let target = if selection == "auto" {
-        state.models.default_model_id().to_string()
-    } else {
-        selection
+    // Explicit ids are used by Model Manager's Load action. Capture/test paths
+    // pass None and follow manual recognition-language routing: English ->
+    // existing English model; the other seven languages -> Nemotron 3.5.
+    let target = match model_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && *id != "auto")
+    {
+        Some(explicit) => explicit.to_string(),
+        None => crate::language::model_id_for_recognition_language(&settings.recognition_language)
+            .to_string(),
     };
     let descriptor = state.models.descriptor(&target)?.clone();
-    if target != PRIMARY_MODEL_ID {
+    if !model_supports_inference(&target) {
         return Err(AppError::unsupported(format!(
-            "This build only implements inference for {PRIMARY_MODEL_ID}; '{}' remains registered but cannot be loaded yet.",
+            "Inference is not implemented for '{}' in this build.",
             descriptor.name
         )));
     }
@@ -56,12 +59,23 @@ pub(crate) fn selected_model_spec(
     }
     let path = state.models.model_path(&descriptor);
     if !path.is_file() {
+        let has_explicit = model_id.is_some();
         return Err(AppError::new(
             "model_not_installed",
-            format!(
-                "Model file not found at {}. Download the model from the Models section in Settings first.",
-                path.display()
-            ),
+            if has_explicit {
+                format!(
+                    "Model file not found at {}. Open Settings > Models (Model Manager) to download {}.",
+                    path.display(),
+                    descriptor.name
+                )
+            } else {
+                format!(
+                    "The {} model needed for recognition language '{}' is not installed (expected at {}). Open Settings > Models (Model Manager) to download it; Voxen will not fall back to another model.",
+                    descriptor.name,
+                    settings.recognition_language,
+                    path.display()
+                )
+            },
         ));
     }
     Ok(ModelLoadSpec {
@@ -142,6 +156,7 @@ pub async fn start_test_transcription(
         samples: wav.samples,
         sample_rate: wav.sample_rate,
         model: spec,
+        recognition_language: settings.recognition_language.clone(),
         backend: settings.inference.backend,
         device_index: settings.inference.device_index,
         realtime_paced,
@@ -187,4 +202,101 @@ pub async fn pick_wav_file() -> Result<Option<String>, AppError> {
     .await
     .map_err(|e| AppError::internal(format!("File dialog failed: {e}")))?;
     Ok(picked.map(|path| path.to_string_lossy().to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{COMPANION_MODEL_ID, MULTILINGUAL_MODEL_ID};
+    use crate::paths::AppPaths;
+
+    #[test]
+    fn selected_model_spec_routes_language_and_requires_license_and_installed_model() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = AppPaths::from_dirs(dir.path().join("config"), dir.path().join("data"));
+        let state = AppState::initialize(paths).expect("state");
+
+        // Default recognition language is manual English -> English model;
+        // license acceptance is required before the missing-file check.
+        let error = selected_model_spec(&state, None).expect_err("license needed");
+        assert_eq!(error.code, "license_not_accepted");
+        state
+            .modify_settings(|settings| {
+                settings
+                    .onboarding
+                    .accepted_model_ids
+                    .push(PRIMARY_MODEL_ID.to_string());
+            })
+            .expect("accept English license");
+        let error = selected_model_spec(&state, None).expect_err("English model missing");
+        assert_eq!(error.code, "model_not_installed");
+        assert!(error.message.contains("Nemotron Speech Streaming EN 0.6B"));
+        assert!(error.message.contains("Settings > Models"));
+
+        // Manual Chinese routes to Nemotron 3.5 and has its own license gate.
+        state
+            .modify_settings(|settings| {
+                settings.recognition_language = "zh-CN".to_string();
+            })
+            .expect("set zh-CN");
+        let error = selected_model_spec(&state, None).expect_err("multilingual license needed");
+        assert_eq!(error.code, "license_not_accepted");
+        state
+            .modify_settings(|settings| {
+                settings
+                    .onboarding
+                    .accepted_model_ids
+                    .push(MULTILINGUAL_MODEL_ID.to_string());
+            })
+            .expect("accept multilingual license");
+        let error = selected_model_spec(&state, None).expect_err("multilingual model missing");
+        assert_eq!(error.code, "model_not_installed");
+        assert!(error.message.contains("Nemotron 3.5 ASR Streaming 0.6B"));
+        assert!(error.message.contains("Settings > Models"));
+
+        // Once the routed file exists, the spec is for Nemotron 3.5.
+        let multilingual = state
+            .models
+            .descriptor(MULTILINGUAL_MODEL_ID)
+            .expect("descriptor")
+            .clone();
+        std::fs::write(state.models.model_path(&multilingual), b"placeholder")
+            .expect("placeholder model");
+        let spec = selected_model_spec(&state, None).expect("multilingual spec");
+        assert_eq!(spec.model_id, MULTILINGUAL_MODEL_ID);
+
+        // Every non-English manual language routes to the multilingual model.
+        for language in ["zh-CN", "ja", "de", "pt", "fr", "es", "ko"] {
+            state
+                .modify_settings(|settings| {
+                    settings.recognition_language = language.to_string();
+                })
+                .expect("set language");
+            assert_eq!(
+                selected_model_spec(&state, None)
+                    .expect("routed spec")
+                    .model_id,
+                MULTILINGUAL_MODEL_ID,
+                "{language}"
+            );
+        }
+
+        // Model Manager can explicitly load the English model while the
+        // recognition language is zh-CN; capture routing still follows language.
+        let english = state
+            .models
+            .descriptor(PRIMARY_MODEL_ID)
+            .expect("English descriptor")
+            .clone();
+        std::fs::write(state.models.model_path(&english), b"placeholder")
+            .expect("placeholder English model");
+        let explicit =
+            selected_model_spec(&state, Some(PRIMARY_MODEL_ID)).expect("explicit English load");
+        assert_eq!(explicit.model_id, PRIMARY_MODEL_ID);
+
+        let error = selected_model_spec(&state, Some(COMPANION_MODEL_ID))
+            .expect_err("Parakeet inference unsupported");
+        assert_eq!(error.code, "unsupported");
+        drop(state);
+    }
 }

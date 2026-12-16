@@ -12,7 +12,7 @@ use crate::vocabulary::{
     VocabularyImportSummary, VocabularyInput, VocabularyListResult, VocabularyQuery,
 };
 
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 pub const DEFAULT_ENGINE_ID: &str = "nemo-speech";
 
 const V1_SCHEMA: &str = r#"
@@ -146,6 +146,14 @@ CREATE INDEX IF NOT EXISTS idx_vocabulary_category ON vocabulary_entries(categor
 
 /// Rebuild the FTS index/triggers so search covers raw, corrected and manually
 /// edited text. Existing rows keep their raw text and gain no invented edits.
+/// Additive Phase 10 migration: session-level recognition metadata. Existing
+/// sessions keep every row and gain NULL language columns until new sessions
+/// are recorded.
+const V4_SCHEMA: &str = r#"
+ALTER TABLE sessions ADD COLUMN recognition_language TEXT;
+ALTER TABLE sessions ADD COLUMN detected_language TEXT;
+"#;
+
 const V3_FTS: &str = r#"
 DROP TRIGGER IF EXISTS transcript_segments_fts_ai;
 DROP TRIGGER IF EXISTS transcript_segments_fts_au;
@@ -250,6 +258,11 @@ pub struct SessionSummary {
     pub ended_at: Option<i64>,
     pub duration_ms: Option<i64>,
     pub model_id: Option<String>,
+    /// Manually selected recognition language used for the session (`en`, `zh-CN`, …).
+    pub recognition_language: Option<String>,
+    /// Legacy nullable v4 column preserved for backward compatibility. New
+    /// manual-recognition sessions never populate it.
+    pub detected_language: Option<String>,
     pub engine_id: Option<String>,
     pub status: SessionStatus,
     pub segment_count: i64,
@@ -360,6 +373,7 @@ pub struct NewSessionRecord {
     pub source_process_id: Option<i64>,
     pub source_executable: Option<String>,
     pub model_id: Option<String>,
+    pub recognition_language: Option<String>,
     pub engine_id: String,
     pub started_at: i64,
 }
@@ -740,9 +754,9 @@ impl Database {
         self.conn.execute(
             "INSERT INTO sessions (
                 id, title, source_application, source_process_id, source_executable,
-                started_at, ended_at, duration_ms, model_id, engine_id, status,
-                segment_count, word_count, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, ?7, ?8, 'created', 0, 0, ?9, ?9)",
+                started_at, ended_at, duration_ms, model_id, recognition_language,
+                engine_id, status, segment_count, word_count, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, ?7, ?8, ?9, 'created', 0, 0, ?10, ?10)",
             params![
                 record.id,
                 record.title,
@@ -751,6 +765,7 @@ impl Database {
                 record.source_executable,
                 record.started_at,
                 record.model_id,
+                record.recognition_language,
                 record.engine_id,
                 created_at,
             ],
@@ -925,9 +940,10 @@ impl Database {
                      JOIN transcript_segments ts ON tw.segment_id = ts.id
                      WHERE ts.session_id = sessions.id
                  ),
+                 recognition_language = COALESCE(recognition_language, ?3),
                  updated_at = ?2
              WHERE id = ?1",
-            params![event.session_id, now_ms()],
+            params![event.session_id, now_ms(), event.recognition_language],
         )?;
         let summary = tx
             .query_row(
@@ -1498,7 +1514,9 @@ fn session_select_sql() -> &'static str {
         ), ''),
         s.created_at,
         s.updated_at,
-        s.description
+        s.description,
+        s.recognition_language,
+        s.detected_language
     FROM sessions s
     "#
 }
@@ -1539,6 +1557,8 @@ fn map_session_summary(row: &Row<'_>) -> rusqlite::Result<SessionSummary> {
         ended_at: row.get(6)?,
         duration_ms: row.get(7)?,
         model_id: row.get(8)?,
+        recognition_language: row.get(17)?,
+        detected_language: row.get(18)?,
         engine_id: row.get(9)?,
         status: SessionStatus::parse(&status),
         segment_count: row.get(11)?,
@@ -1691,6 +1711,16 @@ fn migrate(conn: &mut Connection, allow_fts: bool) -> Result<bool, AppError> {
             .unwrap_or(0);
         fts_enabled = allow_fts && has_fts > 0;
     }
+    if current < 4 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(V4_SCHEMA)?;
+        tx.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (4, ?1)",
+            [now_ms()],
+        )?;
+        tx.commit()?;
+        current = 4;
+    }
     if current > SCHEMA_VERSION as i64 {
         return Err(AppError::database(
             "Database schema is newer than this application",
@@ -1779,6 +1809,7 @@ mod tests {
             confidence: None,
             engine: "nemo-speech".to_string(),
             model_id: "nemotron".to_string(),
+            recognition_language: Some("en".to_string()),
             source: "native".to_string(),
             emitted_at_ms: 1_700_000_000_000 + index as u64,
         }
@@ -1792,9 +1823,62 @@ mod tests {
             source_process_id: Some(4242),
             source_executable: Some("C:\\Program Files\\Chrome\\chrome.exe".to_string()),
             model_id: Some("nemotron-streaming-en-0.6b-q8_0".to_string()),
+            recognition_language: Some("en".to_string()),
             engine_id: DEFAULT_ENGINE_ID.to_string(),
             started_at,
         }
+    }
+
+    #[test]
+    fn manual_session_language_metadata_is_stored_without_detected_language() {
+        let db = Database::open_in_memory().expect("open");
+        let mut record = new_session_record("s-lang", "Manual session", 10_000);
+        record.recognition_language = Some("ja".to_string());
+        record.model_id = Some(crate::models::MULTILINGUAL_MODEL_ID.to_string());
+        db.create_session(&record).expect("create");
+        let summary = db
+            .get_session_summary("s-lang")
+            .expect("summary")
+            .expect("exists");
+        assert_eq!(summary.recognition_language.as_deref(), Some("ja"));
+        assert_eq!(summary.detected_language, None);
+        assert_eq!(
+            summary.model_id.as_deref(),
+            Some(crate::models::MULTILINGUAL_MODEL_ID)
+        );
+
+        let first = final_event("s-lang", "seg-lang-1", 0, "こんにちは。");
+        db.insert_final_segment(&first)
+            .expect("insert first")
+            .expect("summary");
+        let mut second = final_event("s-lang", "seg-lang-2", 1, "こんばんは。");
+        second.recognition_language = Some("ja".to_string());
+        db.insert_final_segment(&second)
+            .expect("insert second")
+            .expect("summary");
+
+        let detail = db.get_session_detail("s-lang").expect("detail");
+        assert_eq!(detail.session.recognition_language.as_deref(), Some("ja"));
+        assert_eq!(detail.session.detected_language, None);
+        assert_eq!(detail.segments.len(), 2);
+        assert_eq!(detail.segments[0].text, "こんにちは。");
+        assert_eq!(detail.segments[1].text, "こんばんは。");
+
+        // Historical v4 rows that already contain detected_language remain readable.
+        db.conn
+            .execute(
+                "UPDATE sessions SET detected_language = 'ja' WHERE id = 's-lang'",
+                [],
+            )
+            .expect("simulate historical detected value");
+        let historical = db.get_session_detail("s-lang").expect("detail");
+        assert_eq!(historical.session.detected_language.as_deref(), Some("ja"));
+        // A subsequent manual final must not overwrite or clear historical metadata.
+        let third = final_event("s-lang", "seg-lang-3", 2, "おはよう。");
+        db.insert_final_segment(&third).expect("insert third");
+        let after = db.get_session_detail("s-lang").expect("detail");
+        assert_eq!(after.session.detected_language.as_deref(), Some("ja"));
+        assert_eq!(after.session.recognition_language.as_deref(), Some("ja"));
     }
 
     #[test]
@@ -1804,7 +1888,7 @@ mod tests {
         let db = Database::open(&path).expect("open");
         let info = db.storage_info().expect("info");
         assert_eq!(info.schema_version, SCHEMA_VERSION);
-        assert_eq!(info.schema_version, 3);
+        assert_eq!(info.schema_version, 4);
         assert_eq!(info.journal_mode.to_lowercase(), "wal");
         assert!(!info.sqlite_version.is_empty());
         assert!(path.exists());
@@ -1817,7 +1901,7 @@ mod tests {
             .conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .expect("count migrations");
-        assert_eq!(migrations, 3);
+        assert_eq!(migrations, 4);
         assert!(reopened.fts_enabled());
     }
 
@@ -1857,8 +1941,10 @@ mod tests {
             .expect("legacy word");
         }
         let db = Database::open(&path).expect("upgrade");
-        assert_eq!(db.storage_info().expect("info").schema_version, 3);
+        assert_eq!(db.storage_info().expect("info").schema_version, 4);
         let detail = db.get_session_detail("legacy").expect("detail");
+        assert_eq!(detail.session.recognition_language, None);
+        assert_eq!(detail.session.detected_language, None);
         assert_eq!(detail.session.title, "Legacy session");
         assert_eq!(detail.session.status, SessionStatus::Completed);
         assert_eq!(detail.session.segment_count, 1);
@@ -2461,6 +2547,52 @@ mod tests {
     }
 
     #[test]
+    fn migration_v3_database_gains_language_columns_without_losing_sessions() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("v3.db");
+        {
+            let conn = Connection::open(&path).expect("open raw");
+            conn.execute_batch(
+                "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);",
+            )
+            .expect("migrations table");
+            conn.execute_batch(V1_SCHEMA).expect("v1 schema");
+            conn.execute_batch(V2_SCHEMA).expect("v2 schema");
+            conn.execute_batch(V3_SCHEMA).expect("v3 schema");
+            for version in 1..=3 {
+                conn.execute(
+                    "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, 1)",
+                    [version],
+                )
+                .expect("migration row");
+            }
+            conn.execute(
+                "INSERT INTO sessions (id, title, source_application, started_at, ended_at,
+                    duration_ms, model_id, engine_id, status, created_at, updated_at)
+                 VALUES ('v3-session', 'Legacy v3', 'chrome', 1000, 5000, 4000,
+                    'nemotron-streaming-en-0.6b-q8_0', 'nemo-speech', 'completed', 1000, 5000)",
+                [],
+            )
+            .expect("v3 session");
+            conn.execute(
+                "INSERT INTO transcript_segments (id, session_id, segment_index, text, start_ms, end_ms, created_at)
+                 VALUES ('v3-seg', 'v3-session', 0, 'Legacy v3 text', 200, 900, 1200)",
+                [],
+            )
+            .expect("v3 segment");
+        }
+        let db = Database::open(&path).expect("upgrade v3");
+        assert_eq!(db.storage_info().expect("info").schema_version, 4);
+        let detail = db.get_session_detail("v3-session").expect("detail");
+        assert_eq!(detail.session.title, "Legacy v3");
+        assert_eq!(detail.session.engine_id.as_deref(), Some("nemo-speech"));
+        assert_eq!(detail.session.recognition_language, None);
+        assert_eq!(detail.session.detected_language, None);
+        assert_eq!(detail.segments.len(), 1);
+        assert_eq!(detail.segments[0].text, "Legacy v3 text");
+    }
+
+    #[test]
     fn migration_v2_database_is_upgraded_to_v3_preserving_rows_and_search() {
         let dir = tempdir().expect("tempdir");
         let path = dir.path().join("v2.db");
@@ -2500,8 +2632,10 @@ mod tests {
         }
         let db = Database::open(&path).expect("upgrade");
         let info = db.storage_info().expect("info");
-        assert_eq!(info.schema_version, 3);
+        assert_eq!(info.schema_version, 4);
         let detail = db.get_session_detail("v2-session").expect("detail");
+        assert_eq!(detail.session.recognition_language, None);
+        assert_eq!(detail.session.detected_language, None);
         assert_eq!(detail.session.title, "Legacy v2");
         assert_eq!(detail.session.description, None);
         assert!(detail.session.tags.is_empty());

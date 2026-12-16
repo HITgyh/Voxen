@@ -8,30 +8,39 @@
 
 <p align="center"><strong>Listen locally. Transcribe instantly.</strong></p>
 
-Voxen is a local-first Windows desktop application for real-time English speech recognition. It
-captures audio from one user-selected Windows application, transcribes English speech on-device
-with NVIDIA CUDA acceleration (or CPU fallback), and displays low-latency live captions and a
-floating subtitle window — without cloud ASR, accounts, telemetry, or a general-purpose LLM.
+Voxen is a local-first Windows desktop application for real-time multilingual speech recognition. It
+captures audio from one user-selected Windows application, transcribes speech on-device with
+NVIDIA CUDA acceleration (or CPU fallback), and displays low-latency live captions and a floating
+subtitle window — without cloud ASR, accounts, telemetry, or a general-purpose LLM.
 
-> **Current status:** v0.1.1 (Windows x64 release candidate). Windows 11 x64 is the supported
-> target and the only platform verified on hardware. macOS is **not supported**. See
-> [Hardware requirements](#hardware-requirements) and
-> [docs/HARDWARE_VALIDATION_REPORT.md](docs/HARDWARE_VALIDATION_REPORT.md) for verified vs
-> unverified configurations.
+Supported recognition languages (manual selection only): **English (default), Simplified Chinese,
+Japanese, German, Portuguese, French, Spanish, Korean**. Transcripts stay in the spoken language;
+Voxen does not translate them. Automatic language detection is not provided.
+
+> **Current status:** v0.2.0 (manual multilingual recognition; Windows x64, not yet published). Windows
+> 11 x64 is the supported target and the only platform verified on hardware. macOS is **not
+> supported**. See [Hardware requirements](#hardware-requirements),
+> [docs/HARDWARE_VALIDATION_REPORT.md](docs/HARDWARE_VALIDATION_REPORT.md) (Phase 9) and
+> [validation/phase10/README.md](validation/phase10/README.md) (Phase 10 multilingual validation)
+> for verified vs unverified configurations.
 
 ## Product positioning
 
-Voxen is a privacy-focused, offline-first alternative for reading live English captions from a
-single application (for example a browser playing a lecture, meeting, or video) without routing
-audio through a cloud service or capturing the whole desktop. It is an early-stage local desktop
-app: unsigned installers may trigger Windows SmartScreen/Smart App Control warnings, and some
-hardware/audio configurations remain under validation (documented below).
+Voxen is a privacy-focused, offline-first alternative for reading live captions in supported
+languages from a single application (for example a browser playing a lecture, meeting, or video)
+without routing audio through a cloud service or capturing the whole desktop. It is an early-stage
+local desktop app: unsigned installers may trigger Windows SmartScreen/Smart App Control warnings,
+and some hardware/audio configurations and multilingual performance/memory profiles remain under
+validation (documented below).
 
 ## Key features
 
-- **Local real-time English transcription** — NeMo-Speech.cpp v0.3.1 C ABI via Rust FFI with
-  Nemotron Streaming EN 0.6B Q8_0; CUDA acceleration (verified on RTX 4060 Ti 8 GB) and explicit
-  CPU fallback.
+- **Local real-time multilingual transcription (manual language selection)** — NeMo-Speech.cpp
+  v0.3.1 C ABI via Rust FFI: English uses Nemotron Streaming EN 0.6B Q8_0; Simplified Chinese,
+  Japanese, German, Portuguese, French, Spanish and Korean use Nemotron 3.5 ASR Streaming 0.6B
+  Q8_0 with explicit language-specific prompts. No automatic language detection. CUDA acceleration
+  (verified on RTX 4060 Ti 8 GB) and explicit CPU fallback. See
+  [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md).
 - **Application-specific audio capture** — Windows WASAPI Process Loopback captures only the
   selected application and its child processes. Voxen **never** falls back to system-wide audio,
   microphone, virtual audio devices, or another application.
@@ -41,24 +50,29 @@ hardware/audio configurations remain under validation (documented below).
 - **Partial + final transcripts** — Silero VAD v5 (ONNX Runtime, CPU) speech segmentation with
   pre-roll/post-roll and endpoint silence; provisional text updates in place; confirmed finals are
   immutable.
-- **Local library** — SQLite WAL persistence (schema v3), FTS5 full-text search, session
-  rename/description/tags, segment display-text editing preserving original ASR text, and
-  TXT/SRT/WebVTT/JSON export.
+- **Local library** — SQLite WAL persistence (schema v4, including session recognition/detected
+  language and model metadata), FTS5 full-text search, session rename/description/tags, segment
+  display-text editing preserving original ASR text, and TXT/SRT/WebVTT/JSON export (JSON includes
+  language metadata; Unicode-safe).
 - **Minimal floating subtitles** — transparent, always-on-top, resizable overlay with only a small
   hide button, top drag strip, native resize grip, and selectable text. Appearance/behavior options
   live in Settings → Subtitles.
 - **Quick Panel** — compact three-function panel: source selection, Start/Stop Transcription,
-  Show/Hide Floating Subtitles, plus small Settings/language access.
+  Show/Hide Floating Subtitles, plus compact recognition-language, interface-language and
+  Settings access.
 - **Windows integration** — system tray, configurable global shortcuts, startup registration,
   single-instance guard, minimize-to-tray behavior, remembered main/Quick Panel/overlay geometry.
 - **English / Simplified Chinese UI** — interface localization (`en-US` default, `zh-CN`)
-  synchronized across main window, Quick Panel, overlay, tray, notifications, and dialogs. Speech
-  recognition itself is English-only; recognized English text is never translated.
+  synchronized across main window, Quick Panel, overlay, tray, notifications, and dialogs. The
+  recognition language is a separate setting (`auto`, `en`, `zh-CN`, `ja`, `de`, `pt`, `fr`, `es`,
+  `ko`); the interface locale never changes ASR language and recognized text is never translated.
 - **Custom vocabulary** — manual terms, six subject categories, CSV/JSON import/export, optional
   conservative whole-word correction on final transcript text while preserving raw ASR output.
-- **Model Manager** — explicit NVIDIA Open Model License acceptance, download progress/cancel,
-  SHA-256 verification, load/unload lifecycle, corrupt-model recovery. Model weights are not
-  bundled; they are downloaded on demand.
+- **Model Manager** — lists the English and multilingual Nemotron models with languages, size,
+  SHA-256, runtime compatibility, loaded/active status and license gates; explicit license
+  acceptance, user-initiated download progress/cancel/retry, SHA-256 verification, load/unload
+  switching through the single ASR worker, removal protection and corrupt-model recovery. Model
+  weights are not bundled and are never downloaded automatically.
 - **Privacy by default** — no Voxen accounts, telemetry, analytics, cloud transcription, or runtime
   network calls except the user-initiated model download.
 
@@ -74,6 +88,9 @@ hardware/audio configurations remain under validation (documented below).
 
 More: [expanded diagnostics](docs/images/diagnostics.png).
 
+*Screenshots show the v0.1.1 UI; v0.2.0 adds the compact recognition-language selector to Live
+Transcript/Quick Panel and the multilingual model card to Model Manager.*
+
 ## Windows support status
 
 - **Supported target:** Windows 11 x64 (`x86_64-pc-windows-msvc`).
@@ -83,7 +100,9 @@ More: [expanded diagnostics](docs/images/diagnostics.png).
 - **Installed release verification:** v0.1.1 NSIS installer built, verified (payload/hash), and
   installed/tested on the Windows 11 reference machine. **Clean Windows VM installation**
   (without existing app data or preinstalled VC++ runtime) has **not** been tested; do not assume
-  clean-machine portability yet.
+  clean-machine portability yet. v0.2.0 was built and payload/version/checksum-verified locally
+  (see installer integrity below) but is **not published** and was not installed over the existing
+  v0.1.1 reference installation.
 
 ## Hardware requirements
 
@@ -97,16 +116,26 @@ loopback, and transcription. Values marked *Estimated* are guidance, not validat
 | CPU | Minimum configuration under validation | Modern x64 desktop/laptop CPU *(estimated)* | Intel Core i5-13400F, 10C/16T |
 | RAM | Minimum configuration under validation | 16 GB+ *(estimated, not tested on 16 GB)* | 32 GB |
 | GPU | NVIDIA CUDA-capable GPU; minimum VRAM under validation (CPU fallback available) | NVIDIA CUDA GPU of RTX 4060 Ti 8 GB class or newer *(other models untested)* | NVIDIA GeForce RTX 4060 Ti 8 GB (compute 8.9) |
-| VRAM | Minimum configuration under validation | 8 GB verified sufficient | 8 GB |
+| VRAM | Minimum configuration under validation | 8 GB verified (headroom depends on other GPU apps; more VRAM recommended when available) | 8 GB |
 | NVIDIA driver | Driver compatible with bundled CUDA 13 runtime; exact minimum NOT TESTED | Current NVIDIA Windows driver | 616.92 (CUDA UMD 13.4) |
-| Storage | ~1.4 GB for app+runtime+model plus data; free-space minimum under validation | 3 GB+ free SSD *(estimated)* | Installed app ~666 MiB; model ~668 MiB |
+| Storage | ~1.4 GB for app+runtime+one model plus data; minimum free space under validation | 3 GB+ free SSD *(estimated)* | Installed app ~666 MiB; English model ~668 MiB; multilingual model ~707 MiB; both ~1.35 GiB plus download `.partial` headroom |
 
-- **Memory measurements (Phase 9):** CUDA worker test process RSS ~569 MB; CPU worker test ~1,082 MB;
+- **Memory measurements (Phase 9, English model):** CUDA worker test process RSS ~569 MB; CPU worker test ~1,082 MB;
   installed app live capture process working set ~627 MB at soak start (see hardware validation
   report). GPU memory used during CUDA test ~2,056 MB total including desktop baseline (~1,007 MiB);
   incremental usage ~1 GB on the 8 GB reference GPU.
-- **CPU fallback:** available and verified on the reference machine (RTF 0.278 vs 0.080 CUDA on
-  the same fixture), but slower; performance on low-end CPUs is not tested.
+- **Multilingual model resources (Phase 10 manual validation):** during Nemotron 3.5 CUDA
+  inference, total `nvidia-smi` GPU memory used was ~7.3–7.5 GiB (peak 7,486 MiB) on the RTX 4060
+  Ti 8 GB. The desktop/background baseline with no Voxen GPU process measured ~6.27–6.48 GiB across
+  checks, so observed Voxen incremental usage was roughly **1.0–1.2 GiB**, leaving ~0.7 GiB free in
+  that environment. Headroom depends on other GPU apps; 8 GB completed validation, <8 GB VRAM was
+  NOT TESTED and the minimum VRAM is not established. Process RSS peaked ~606.5 MB in CUDA passes
+  (~1.07 GB in the historical CPU probe). See
+  [validation/phase10/README.md](validation/phase10/README.md).
+- **CPU fallback:** available and verified on the reference machine for English (RTF 0.278 vs 0.080
+  CUDA on the Phase 9 fixture); Nemotron 3.5 CPU probe measured compute RTF 0.36–0.39 (slower than
+  CUDA; two cases only) with ~1.07 GB RSS. CPU is not a release requirement and low-end CPUs are
+  not tested.
 - **Not verified:** all NVIDIA GPUs other than RTX 4060 Ti 8 GB, RTX 4060 non-Ti, <8 GB VRAM GPUs,
   8/16 GB RAM machines, low-core CPUs, Windows 10.
 
@@ -119,8 +148,11 @@ loopback, and transcription. Values marked *Estimated* are guidance, not validat
   DLLs (including redistributable CUDA 13 cuBLAS/cuBLASLt and Microsoft-signed MSVC runtime DLLs
   from the official upstream archive), Silero VAD v5 ONNX model, ONNX Runtime 1.28.2 DLL, and
   upstream license/notice/CUDA EULA files. No model weights are bundled.
-- **Downloaded after first launch:** Nemotron Streaming EN 0.6B Q8_0 GGUF (~700 MB) via Model
-  Manager after explicit NVIDIA Open Model License acceptance.
+- **Downloaded after first launch (user-initiated, per model):** Nemotron Streaming EN 0.6B Q8_0
+  GGUF (~667 MiB) for English, and/or Nemotron 3.5 ASR Streaming 0.6B Q8_0 GGUF (~707 MiB) for
+  Simplified Chinese/Japanese/German/Portuguese/French/Spanish/Korean, each after explicit license
+  acceptance in Model Manager. Both may be installed side by side; English-only users do not need
+  the multilingual model.
 - **Not required on end-user machines on the verified configuration:** Rust, Node.js, Python,
   Visual Studio IDE, CUDA Toolkit. See the clean-machine/VC++ caveats in
   [docs/DEPENDENCY_MANIFEST.md](docs/DEPENDENCY_MANIFEST.md) — clean-VM validation is pending and
@@ -132,6 +164,11 @@ loopback, and transcription. Values marked *Estimated* are guidance, not validat
 
 Download Voxen **only** from the official repository Releases page:
 **https://github.com/HITgyh/Voxen/releases**
+
+> **Published vs source version:** the latest published GitHub Release is **v0.1.1**. This source
+> tree is prepared as **v0.2.0** (multilingual) and has not been published automatically; no v0.2.0
+> tag or release assets exist until the owner publishes them. Build locally with the Release Guide
+> if you need a v0.2.0 installer before then.
 
 1. Download the Windows installer for the desired version (for example
    `Voxen_0.1.1_x64-setup.exe`) and `SHA256SUMS.txt`.
@@ -153,13 +190,19 @@ Download Voxen **only** from the official repository Releases page:
    checksum and download only from the official Releases page. See
    [docs/CODE_SIGNING_AND_SMARTSCREEN.md](docs/CODE_SIGNING_AND_SMARTSCREEN.md).
 5. **Clean-machine validation:** local installer payload/hash and install-over-existing validation
-   passed, but installation on a fresh clean Windows VM is still pending. Treat v0.1.x as early
-   beta software.
+   passed, but installation on a fresh clean Windows VM is still pending. Treat early v0.x
+   releases as beta software.
 
-### Installer integrity / size (v0.1.1 local build)
+### Installer integrity / size (local builds)
 
-- Installer: `Voxen_0.1.1_x64-setup.exe` — 492,804,690 bytes (469.98 MiB)
-- SHA-256: `9a0da913d16974185843e6363b644f8532e853a09377db6a67c93ca79d3b66b4`
+- **v0.1.1 (published):** `Voxen_0.1.1_x64-setup.exe` — 492,804,690 bytes (469.98 MiB);
+  SHA-256 `9a0da913d16974185843e6363b644f8532e853a09377db6a67c93ca79d3b66b4`.
+- **v0.2.0 (local build with manual-only refinement, not published):** `Voxen_0.2.0_x64-setup.exe`
+  — 492,786,192 bytes (469.96 MiB); SHA-256
+  `e583bfcb4b892526412a7e1c6f8400c44a2b41708f196f64c6f0b2184f3a00f3`.
+  Verified by `scripts/verify-release.ps1 -Tag v0.2.0` (version metadata, x64 payload, bundled
+  NeMo/CUDA runtime and licenses, no GGUF/model weights; SHA256SUMS generated). No v0.2.0 tag or
+  GitHub Release exists yet.
 - Bundled runtime includes NeMo/CUDA DLLs, licenses/CUDA EULA, Silero VAD, ONNX Runtime; no GGUF
   model weights.
 
@@ -167,31 +210,53 @@ Download Voxen **only** from the official repository Releases page:
 
 1. Launch **Voxen** from the Start menu.
 2. Open **Settings → Models** (or Dashboard → **Open Model Manager**).
-3. Review and accept the **NVIDIA Open Model License** for **Nemotron Speech Streaming EN 0.6B**.
-4. Download the Q8_0 model (~700 MB). Voxen writes a temporary `.partial` file, verifies size and
+3. Review and accept the model license:
+   - **Nemotron Speech Streaming EN 0.6B** for English (default recognition language), or
+   - **Nemotron 3.5 ASR Streaming 0.6B** for Simplified Chinese, Japanese, German, Portuguese,
+     French, Spanish and Korean.
+4. Download the chosen Q8_0 model. Voxen writes a temporary `.partial` file, verifies size and
    SHA-256, and atomically installs it (default `%APPDATA%\com.voxen.desktop\models`, or
-   `VOXEN_MODELS_DIR`).
-5. Open **Live Transcript**, start audio playback in the app you want to transcribe, select the
-   application, press **Start Listening**, and optionally **Show Floating Subtitles**.
+   `VOXEN_MODELS_DIR`). Nothing is downloaded at startup or without user action.
+5. Open **Live Transcript**, select the recognition language in the compact selector (default
+   English), start audio playback in the app you want to transcribe, select the application, press
+   **Start Listening**, and optionally **Show Floating Subtitles**.
 
-## Nemotron model download
+## Nemotron models
 
-- **Model:** `nemotron-speech-streaming-en-0.6b.q8_0.gguf`
-- **Size / SHA-256:** 699,872,960 bytes /
-  `d9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d`
-- **License:** NVIDIA Open Model License (snapshot:
-  [`licenses/NVIDIA-Open-Model-License.html`](licenses/NVIDIA-Open-Model-License.html)); the app
-  requires explicit license acceptance before download.
-- **Sources:** ModelScope mirror (`nv-community/nemotron-speech-streaming-en-0.6b`) and Hugging Face
-  (`nvidia/nemotron-speech-streaming-en-0.6b`), configured in the app registry.
-- **Not bundled** in Git or the installer; partial downloads are never loaded.
+| Purpose | Model / file | Size | SHA-256 | License |
+|---|---|---|---|---|
+| Manual English | Nemotron Speech Streaming EN 0.6B — `nemotron-speech-streaming-en-0.6b.q8_0.gguf` | 699,872,960 bytes (~667 MiB) | `d9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d` | NVIDIA Open Model License (snapshot: [`licenses/NVIDIA-Open-Model-License.html`](licenses/NVIDIA-Open-Model-License.html)) |
+| Manual zh-CN, ja, de, pt, fr, es, ko | Nemotron 3.5 ASR Streaming 0.6B — `nemotron-3.5-asr-streaming-0.6b.q8_0.gguf` | 741,548,352 bytes (~707 MiB) | `a5c435f294eea8f88ce68dd27b8c3bfea7f777cb2fbba04fcd30eaa555f429ae` | NVIDIA Open Model License (OpenMDW 1.1); OpenMDW 1.1 link in Model Manager |
+
+- **Manual selection only:** the user chooses one of the eight languages; Voxen never detects,
+  guesses or switches language automatically.
+- **Routing:** English → existing Nemotron EN 0.6B; Simplified Chinese, Japanese, German,
+  Portuguese, French, Spanish and Korean → Nemotron 3.5. The routed model is shown in Settings →
+  Recognition and marked **Active** in Model Manager.
+- **Model switching:** handled by the single existing ASR worker/manager; an already-loaded
+  compatible model is reused without reloading. Changing the recognition language while recording
+  is blocked until transcription stops; the current session keeps its language/model.
+- **Missing model:** Voxen shows a clear message and opens Model Manager; it never silently falls
+  back to the other model.
+- **Sources:** English model — ModelScope mirror (`nv-community/nemotron-speech-streaming-en-0.6b`)
+  and Hugging Face (`nvidia/nemotron-speech-streaming-en-0.6b`); Nemotron 3.5 — pinned Hugging
+  Face URL and the pinned HF mirror (`hf-mirror.com`) at revision
+  `1c8deaecc64b91f034d73e08dd8b64625eb3395d`.
+- **Not bundled** in Git or the installer; partial downloads are never loaded. Explicit license
+  acceptance is required per model before download.
 - Parakeet TDT 0.6B v3 Q8_0 is registered/downloadable under CC-BY-4.0 but inference is not
   implemented in this build.
+- Details, prompt keys, quality references, limitations and validation results:
+  [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md).
 
 ## Basic usage
 
 1. Start audio playback in the target application.
-2. Open **Live Transcript**. Available applications appear as a clickable list with friendly names.
+2. Open **Live Transcript**. Pick the recognition language in the compact header selector
+   (English, 简体中文, 日本語, Deutsch, Português, Français, Español, 한국어). English is the
+   default. The selection persists immediately and applies to the next transcription session. The
+   selector is disabled while recording; stop first to change language, and the current session is
+   preserved. Available applications appear as a clickable list with friendly names.
    - Clicking an application immediately selects and saves it (no confirm button).
    - With no previously saved source, the first available application is automatically selected
      and persisted.
@@ -208,7 +273,8 @@ Download Voxen **only** from the official repository Releases page:
    follow latest, auto-scroll, always-on-top, click-through, typography, colors, opacity,
    geometry/preview).
 6. Use the **Quick Panel** (sidebar button or tray **Open Quick Panel**) for compact source
-   selection, Start/Stop Transcription, Show/Hide Floating Subtitles, Settings, and language.
+   selection, recognition-language selection, Start/Stop Transcription, Show/Hide Floating
+   Subtitles, Settings, and interface language.
 7. Open **History** to search/filter sessions, view transcripts, edit display text while preserving
    original ASR text, copy, and export TXT/SRT/VTT/JSON.
 8. Add custom vocabulary terms in Settings → Vocabulary (conservative whole-word correction on
@@ -232,8 +298,9 @@ to disk) and is processed locally by Silero VAD and NeMo-Speech.cpp.
   Settings → General or Quick Panel; applies immediately and persists.
 - Main window, Quick Panel, floating subtitles, tray menu/tooltips, notifications, dialogs, and
   error messages follow the selected UI language.
-- Speech recognition remains **English only**; recognized English transcripts are stored/displayed
-  unchanged and are never translated by localization.
+- The interface language is independent from the recognition language. Interface localization
+  never changes ASR language, and recognized transcripts stay in the spoken language — Voxen
+  provides no translation feature.
 
 ## Local processing and privacy
 
@@ -244,7 +311,7 @@ to disk) and is processed locally by Silero VAD and NeMo-Speech.cpp.
   [docs/PRIVACY_AND_DATA_POLICY.md](docs/PRIVACY_AND_DATA_POLICY.md).
 - Network use: user-initiated model downloads (HTTPS via configured public model hosts) and
   license/source links opened in the browser; WebView2 bootstrap by the installer if WebView2 is
-  missing. There is no automatic updater in v0.1.1.
+  missing. There is no automatic updater in v0.2.0.
 - Exports (TXT/SRT/VTT/JSON) and database edits remain local on the user's machine.
 
 ## CUDA and CPU modes
@@ -259,10 +326,65 @@ to disk) and is processed locally by Silero VAD and NeMo-Speech.cpp.
 - Backend can be selected in Settings → Recognition (Auto / CUDA / CPU); CUDA mode requires a
   compatible NVIDIA driver.
 
+## Phase 10 manual-language validation (reference machine)
+
+Small-sample integration validation on the reference i5-13400F / RTX 4060 Ti 8 GB / 32 GB
+machine uses **Google FLEURS `dev`** recordings (3 clips per language, 24 clips / 257.1 s total;
+public human-provided references, not manually re-listened/re-verified by Voxen). All eight
+languages were selected manually (no automatic language detection). Full per-clip transcripts,
+normalization rules, word-timestamp, SQLite v4 history and TXT/SRT/VTT/JSON export checks, fixture
+IDs, model-load/switch observations and limitations are in
+[`validation/phase10/README.md`](validation/phase10/README.md). These small FLEURS dev samples are
+not a substitute for NVIDIA's full FLEURS benchmark tables.
+
+CUDA, real-time paced (English → Nemotron EN 0.6B; the other seven → Nemotron 3.5):
+
+| Language | Metric | Error rate (3 clips) | Avg RTF | P95 RTF |
+|---|---|---:|---:|---:|
+| English | WER | 1.41% | 0.1157 | 0.1760 |
+| Simplified Chinese | CER | 11.83% | 0.1550 | 0.2805 |
+| Japanese | CER | 20.16% | 0.1290 | 0.1753 |
+| German | WER | 6.98% | 0.1195 | 0.1266 |
+| Portuguese | WER | 1.47% | 0.1506 | 0.2162 |
+| French | WER | 5.00% | 0.1074 | 0.1386 |
+| Spanish | WER | 0.00% | 0.1159 | 0.1466 |
+| Korean | CER | 19.08% | 0.1088 | 0.1128 |
+
+- Compute RTF across the manual pass: average **0.1252**, P95 **0.2162**, max **0.2805** (all < 1.0
+  — sustained real-time compute on the reference GPU).
+- Finalization latency: average **38.0 ms**, P95 **74 ms**; compute-only first-text latency average
+  **348.0 ms** (stream-start-to-first-text including leading silence: average 2,170.6 ms / P95
+  5,138 ms); partial revisions average **30.7** per final (max 49 partial events in one clip);
+  process RSS peak **606.5 MB**.
+- Native model create was **61–233 ms** after runtime load; debug-harness SHA-256 verification was
+  16.2–18.5 s (debug test build; not a release benchmark).
+- All 24 cases passed SQLite v4 persistence and TXT/SRT/VTT/JSON export checks (Unicode text,
+  recognition-language metadata, word timings). No detected-language metadata was populated or
+  displayed.
+- CPU fallback remains available and is not a release requirement; performance on low-end CPUs is
+  not tested.
+
 ## Known limitations
 
 - **Windows-only; Windows 11 x64 verified.** macOS/Linux/ARM64 not supported; Windows 10 untested.
-- **English ASR only** — interface localization to zh-CN does not translate speech/transcripts.
+- **No translation** — transcripts stay in the spoken language; interface localization to zh-CN
+  does not translate speech/transcripts.
+- **Multilingual limits** — manual language selection only; there is no automatic language
+  detection. English (default) uses the English-only model; Simplified Chinese, Japanese, German,
+  Portuguese, French, Spanish and Korean require the separately downloaded Nemotron 3.5 model
+  (~707 MiB) with its license accepted. Missing models never silently fall back to English or
+  another language. Simplified Chinese (`zh-CN`) is broad-coverage quality and scored lower than
+  the European languages on names/rare words in the small sample; Japanese/Korean small-sample CER
+  was also relatively high. Transcripts stay in the spoken language; no translation exists. See
+  [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md) and
+  [validation/phase10/README.md](validation/phase10/README.md) for tested quality/performance and
+  unverified items.
+- **Phase 10 manual-language validation:** real FLEURS `dev` recordings (3 per language) were
+  tested through the ASR worker and SQLite/export pipeline for all eight manually selected
+  languages on the reference machine; all cases passed history/export checks (Unicode text,
+  recognition-language metadata, word timings). Existing 13 ignored English/audio hardware tests
+  remain; per-language live WASAPI capture, full FLEURS, <8 GB VRAM and low-spec hardware are
+  **NOT TESTED**.
 - **No microphone / system-wide capture / fallback** — only selected application process tree.
 - **No audio disk spooling** — bounded in-memory ring buffer; overflow is reported.
 - **Parakeet inference not implemented** — registered/downloadable only.
@@ -295,7 +417,11 @@ to disk) and is processed locally by Silero VAD and NeMo-Speech.cpp.
   for development set `VOXEN_NEMO_RUNTIME_DIR` / run `scripts/install-nemo-runtime.ps1`. Check
   Dashboard diagnostics for searched paths and missing DLLs.
 - **Model missing/corrupt:** Settings → Models / Model Manager → accept license, download or
-  Verify SHA-256, remove corrupt model and re-download.
+  Verify SHA-256, remove corrupt model and re-download. For the seven non-English languages, make
+  sure **Nemotron 3.5 ASR Streaming 0.6B** is installed and its license accepted; Voxen does not
+  fall back to the English model or another language.
+- **Cannot change recognition language while listening:** stop transcription first. The active
+  session keeps its language and model; the new selection applies to the next session.
 - **No applications listed:** start playback in the target app; Windows audio session must be
   active; press Refresh. Protected/DRM or non-standard audio apps may not expose capturable
   sessions.
@@ -358,3 +484,8 @@ commit (NSIS x64 installer + `SHA256SUMS.txt`). No model weights are included in
 - [GitHub Setup](docs/GITHUB_SETUP.md)
 - [CI/CD Architecture](docs/CI_CD_ARCHITECTURE.md)
 - [Phase 9 Report](docs/PHASE_9_REPORT.md)
+- [Multilingual Model Guide](docs/MULTILINGUAL_MODEL_GUIDE.md)
+- [Phase 10 Report](docs/PHASE_10_REPORT.md)
+- [Phase 10A Runtime Audit](docs/PHASE_10A_RUNTIME_AUDIT.md)
+- [Phase 10B Multilingual Plan](docs/PHASE_10B_MULTILINGUAL_ASR_PLAN.md)
+- [Phase 10 Hardware & Language Validation](validation/phase10/README.md)

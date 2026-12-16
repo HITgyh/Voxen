@@ -28,6 +28,23 @@ application source license has not yet been selected (see README).
   bypassing safety guardrails). The application's Phase 2 model download flow requires the user to
   acknowledge this notice before downloading.
 
+### Nemotron 3.5 ASR Streaming 0.6B (Q8_0 GGUF, multilingual)
+
+- Upstream: NVIDIA — `https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b`
+- Pinned upstream revision: `1c8deaecc64b91f034d73e08dd8b64625eb3395d`
+- File: `nemotron-3.5-asr-streaming-0.6b.q8_0.gguf` — 741,548,352 bytes,
+  SHA-256 `a5c435f294eea8f88ce68dd27b8c3bfea7f777cb2fbba04fcd30eaa555f429ae`
+- License: **NVIDIA Open Model License (OpenMDW 1.1)**, as recorded in the
+  official NeMo-Speech.cpp v0.3.1 `models/index.json` entry and the model card.
+- License reference: https://openmdw.ai/license/1-1/ (also linked from the
+  model card and the Voxen Model Manager license link).
+- The model weights are **not bundled** in Voxen installers. Model Manager
+  requires explicit user acceptance of this license before the user-initiated
+  download from the pinned Hugging Face URL or its HF mirror.
+- If these weights are redistributed, include the license/notice terms required
+  by OpenMDW 1.1 and comply with its conditions. This notice is not legal
+  advice; review the current upstream license text before redistribution.
+
 ### Parakeet TDT 0.6B v3 (Q8_0 GGUF, optional accuracy companion)
 
 - Upstream: NVIDIA — `https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3`
