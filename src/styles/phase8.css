@@ -1155,3 +1155,33 @@ body.overlay-body .overlay-line {
     text-align: left;
   }
 }
+
+/* Overlay initialization error state (normal overlay remains minimal) */
+.overlay-surface--empty .overlay-error-message {
+  margin: 0;
+  max-width: 90%;
+  text-align: center;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.overlay-retry-btn {
+  appearance: none;
+  margin-top: 10px;
+  padding: 5px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font: 600 12px/1.2 "Segoe UI Variable", "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.overlay-retry-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.overlay-retry-btn:focus-visible {
+  outline: 2px solid #f2a43a;
+  outline-offset: 2px;
+}

@@ -24,6 +24,7 @@ developer-edited version source. `scripts/version-sync.mjs` keeps these files sy
 release workflow refuses to build if any mismatch exists:
 
 - `package.json` (`version`) — also used as frontend fallback version (`src/app/AppShell.tsx`)
+- `package-lock.json` (`version` and `packages[""].version`)
 - `src-tauri/tauri.conf.json` (`version`) — Tauri bundle/installer version and filename
 - `src-tauri/Cargo.toml` (`[package] version`) — Rust crate/app version (`env!("CARGO_PKG_VERSION")`
   exposed by `get_app_info`, Windows executable metadata)

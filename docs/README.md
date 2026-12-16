@@ -21,6 +21,7 @@ Voxen is a local-first, real-time English speech recognition desktop application
 | [Release Guide](RELEASE_GUIDE.md) | Version synchronization, local NSIS build, tag push, release assets, verification, failure recovery, and unsigned-installer notice. |
 | [CI/CD Architecture](CI_CD_ARCHITECTURE.md) | Windows CI and tag-triggered release workflows, pinned actions, permissions, caching, artifacts, and hardware-test boundaries. |
 | [GitHub Release Setup Report](GITHUB_RELEASE_SETUP_REPORT.md) | Engineering report for repository cleanup, dependency audit, workflows, installer configuration, local build results, blockers, and next commands. |
+| [V0.1.1 Bugfix Report](V0.1.1_BUGFIX_REPORT.md) | Root-cause fix for floating subtitle initialization after automatic default audio-source selection, regression tests, installed v0.1.1 validation, and release preparation. |
 
 ## Development history
 

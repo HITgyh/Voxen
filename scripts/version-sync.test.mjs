@@ -63,6 +63,7 @@ test("repository manifests are version-synchronized", () => {
   const versions = readVersions();
   assert.match(versions.packageJson, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)/);
   const checked = verifyVersions(versions.packageJson);
+  assert.equal(checked.packageLock, versions.packageJson);
   assert.equal(checked.cargoToml, versions.packageJson);
   assert.equal(checked.tauriConfig, versions.packageJson);
   assert.equal(checked.cargoLock, versions.packageJson);
@@ -75,6 +76,14 @@ test("setVersion synchronizes all manifests in a workspace", () => {
     fs.writeFileSync(
       path.join(root, "package.json"),
       JSON.stringify({ name: "voxen", version: "0.1.0" }, null, 2) + "\n",
+    );
+    fs.writeFileSync(
+      path.join(root, "package-lock.json"),
+      JSON.stringify(
+        { name: "voxen", version: "0.1.0", lockfileVersion: 3, packages: { "": { name: "voxen", version: "0.1.0" } } },
+        null,
+        2,
+      ) + "\n",
     );
     fs.writeFileSync(
       path.join(root, "src-tauri", "tauri.conf.json"),
@@ -91,6 +100,7 @@ test("setVersion synchronizes all manifests in a workspace", () => {
     const versions = setVersion("0.2.0-beta.1", root);
     assert.deepEqual(versions, {
       packageJson: "0.2.0-beta.1",
+      packageLock: "0.2.0-beta.1",
       tauriConfig: "0.2.0-beta.1",
       cargoToml: "0.2.0-beta.1",
       cargoLock: "0.2.0-beta.1",

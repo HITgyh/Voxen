@@ -153,6 +153,25 @@ impl AppState {
     }
 }
 
+/// Create a configured Tauri window programmatically. Windows are configured
+/// with `"create": false` so none of their webviews can issue commands before
+/// managed application state and window managers are registered in setup.
+fn create_configured_window(
+    app: &tauri::App,
+    label: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == label)
+        .cloned()
+        .ok_or_else(|| AppError::internal(format!("Window configuration missing for {label}")))?;
+    tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.build()?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -161,11 +180,23 @@ pub fn run() {
             let sink: SharedEventSink = Arc::new(TauriEventSink::new(app.handle().clone()));
             let state = AppState::initialize_with_sink(paths, sink)?;
             let startup_preferences = state.settings_snapshot().startup;
+            // Managed state is registered before any webview window is created,
+            // eliminating cold-start "state not managed" command failures.
             app.manage(state);
+
+            // Overlay window + manager: overlay frontend only needs AppState for
+            // get_settings/get_capture_status during initialization.
+            create_configured_window(app, OVERLAY_LABEL)?;
             let overlay = OverlayManager::new(app.handle().clone())?;
             app.manage(overlay);
+
+            // Quick Panel initial state calls get_overlay_state, so create it
+            // after OverlayManager is managed; its own manager is registered
+            // immediately after creation.
+            create_configured_window(app, QUICK_PANEL_LABEL)?;
             let quick_panel = QuickPanelManager::new(app.handle().clone())?;
             app.manage(quick_panel);
+
             match crate::tray::TrayManager::new(app.handle()) {
                 Ok(manager) => {
                     app.manage(manager);
@@ -177,6 +208,15 @@ pub fn run() {
             }
             let shortcuts = crate::shortcuts::ShortcutManager::new(app.handle().clone())?;
             app.manage(shortcuts);
+
+            // Main window is created last, once all shared managed state and
+            // window managers are available to its initial IPC calls.
+            create_configured_window(app, MAIN_LABEL)?;
+            if let Some(overlay) = app.try_state::<OverlayManager>() {
+                if let Err(error) = overlay.restore_main_window() {
+                    eprintln!("[voxen] failed to restore main window geometry: {error}");
+                }
+            }
             // Startup preferences: optional minimized main window and explicit
             // overlay restoration. Recording is never auto-started.
             if startup_preferences.start_minimized {
@@ -326,6 +366,26 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn configured_windows_are_deferred_until_setup_registers_managed_state() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("parse tauri config");
+        let windows = config["app"]["windows"].as_array().expect("windows array");
+        let labels: Vec<&str> = windows
+            .iter()
+            .filter_map(|window| window["label"].as_str())
+            .collect();
+        assert_eq!(labels, vec!["main", "overlay", "quick-panel"]);
+        for window in windows {
+            assert_eq!(
+                window.get("create"),
+                Some(&serde_json::Value::Bool(false)),
+                "window {} must be created programmatically after managed state",
+                window["label"]
+            );
+        }
+    }
 
     #[test]
     fn initialize_creates_settings_and_database_in_isolated_dirs() {

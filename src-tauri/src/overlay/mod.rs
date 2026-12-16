@@ -464,14 +464,14 @@ impl OverlayManager {
             state.visible = false;
         }
         manager.emit_state();
-        if let Err(error) = restore_main_window_geometry(
-            &manager.app,
-            &settings_snapshot.window,
-            Some(&manager.applying_main),
-        ) {
-            eprintln!("[voxen] failed to restore main window geometry: {error}");
-        }
         Ok(manager)
+    }
+
+    /// Restore saved main-window geometry after the main window exists (windows
+    /// are created programmatically in setup after managed state is ready).
+    pub fn restore_main_window(&self) -> Result<(), AppError> {
+        let window_settings = self.app.state::<AppState>().settings_snapshot().window;
+        restore_main_window_geometry(&self.app, &window_settings, Some(&self.applying_main))
     }
 
     fn window(&self) -> Result<WebviewWindow, AppError> {

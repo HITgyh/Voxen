@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -14,6 +15,8 @@ import {
   getSettings,
   hideOverlay,
   toAppError,
+  type AppSettings,
+  type OverlayState,
   type SubtitleSettings,
   type TranscriptEvent,
 } from "../services/tauri";
@@ -81,35 +84,68 @@ export function OverlayApp() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const liveTranscriptRef = useRef(transcript);
   liveTranscriptRef.current = transcript;
+  const settingsRef = useRef<SubtitleSettings | null>(null);
+  settingsRef.current = settings;
+  const settingsRequestRef = useRef(0);
+
+  const applySettings = useCallback((appSettings: AppSettings) => {
+    settingsRef.current = appSettings.subtitle;
+    setSettings(appSettings.subtitle);
+    setLoadError(null);
+    setInterfaceLanguage(appSettings.language);
+  }, []);
+
+  const loadSettings = useCallback(async () => {
+    const requestId = ++settingsRequestRef.current;
+    try {
+      const appSettings = await getSettings();
+      if (requestId !== settingsRequestRef.current) return;
+      applySettings(appSettings);
+    } catch (cause) {
+      if (requestId !== settingsRequestRef.current) return;
+      // Preserve the original technical error for diagnostics while showing
+      // the localized overlay error surface with a retry action.
+      console.error("[voxen] overlay settings initialization failed:", cause);
+      setLoadError(toAppError(cause).message);
+    }
+  }, [applySettings]);
 
   useEffect(() => {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
+    void loadSettings();
     void (async () => {
-      try {
-        const appSettings = await getSettings();
-        if (!disposed) {
-          setSettings(appSettings.subtitle);
-          setInterfaceLanguage(appSettings.language);
-        }
-      } catch (cause) {
-        if (!disposed) setLoadError(toAppError(cause).message);
-      }
       const register = async <T,>(event: string, handler: (payload: T) => void) => {
         const unlisten = await listen<T>(event, (message) => handler(message.payload));
         if (disposed) unlisten();
         else unlisteners.push(unlisten);
       };
-      await register<SubtitleSettings>("subtitle-settings", (next) => setSettings(next));
+      await register<AppSettings>("app-settings", (next) => {
+        if (!disposed) applySettings(next);
+      });
+      await register<SubtitleSettings>("subtitle-settings", (next) => {
+        if (disposed) return;
+        settingsRef.current = next;
+        setSettings(next);
+        setLoadError(null);
+      });
       await register<string>("app-language", (next) => {
-        setInterfaceLanguage(next);
+        if (!disposed) setInterfaceLanguage(next);
+      });
+      // Reopening/showing the overlay retries initialization if the earlier
+      // load failed, without stopping capture or touching the active session.
+      await register<OverlayState>("overlay-state", (next) => {
+        if (!disposed && next.visible && !settingsRef.current) {
+          void loadSettings();
+        }
       });
     })();
     return () => {
       disposed = true;
+      settingsRequestRef.current += 1;
       for (const unlisten of unlisteners) unlisten();
     };
-  }, []);
+  }, [applySettings, loadSettings]);
 
   // followLatest=false is an explicit Settings preference: freeze the displayed
   // snapshot until re-enabled. Default is true (automatic follow-latest).
@@ -180,7 +216,22 @@ export function OverlayApp() {
     return (
       <div className="overlay-root">
         <div className="overlay-surface overlay-surface--empty">
-          {loadError ? t("overlay.overlayError", { detail: loadError }) : t("overlay.loading")}
+          {loadError ? (
+            <>
+              <p className="overlay-error-message">
+                {t("overlay.overlayError", { detail: loadError })}
+              </p>
+              <button
+                type="button"
+                className="overlay-retry-btn"
+                onClick={() => void loadSettings()}
+              >
+                {t("common.retry")}
+              </button>
+            </>
+          ) : (
+            t("overlay.loading")
+          )}
         </div>
       </div>
     );

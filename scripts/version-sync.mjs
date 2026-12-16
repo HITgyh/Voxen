@@ -2,8 +2,9 @@
 // Voxen version synchronization and release-tag validation.
 //
 // Single source of truth workflow:
-//   package.json version is propagated to src-tauri/tauri.conf.json,
-//   src-tauri/Cargo.toml and the voxen entry in src-tauri/Cargo.lock.
+//   package.json version is propagated to package-lock.json (root versions),
+//   src-tauri/tauri.conf.json, src-tauri/Cargo.toml and the voxen entry in
+//   src-tauri/Cargo.lock.
 //
 // Usage:
 //   node scripts/version-sync.mjs check [vX.Y.Z[-alpha.N|-beta.N|-rc.N]]
@@ -141,13 +142,22 @@ function replaceCargoLockVoxenVersion(text, version) {
 
 export function readVersions(rootDir = REPO_ROOT) {
   const packageJsonPath = path.join(rootDir, "package.json");
+  const packageLockPath = path.join(rootDir, "package-lock.json");
   const tauriConfigPath = path.join(rootDir, "src-tauri", "tauri.conf.json");
   const packageJson = readJson(packageJsonPath);
+  const packageLock = readJson(packageLockPath);
   const tauriConfig = readJson(tauriConfigPath);
   const cargoToml = readCargoToml(rootDir);
   const cargoLock = readCargoLockVoxenVersion(rootDir);
+  const packageLockRootVersion = packageLock.packages?.[""]?.version;
+  if (packageLockRootVersion !== packageLock.version) {
+    throw new Error(
+      `package-lock.json root versions disagree: top-level=${packageLock.version}, packages[""]=${packageLockRootVersion}`,
+    );
+  }
   return {
     packageJson: packageJson.version,
+    packageLock: packageLock.version,
     tauriConfig: tauriConfig.version,
     cargoToml: extractCargoTomlVersion(cargoToml.text),
     cargoLock: cargoLock.version,
@@ -170,10 +180,18 @@ export function verifyVersions(expectedVersion, rootDir = REPO_ROOT) {
 
 export function setVersion(version, rootDir = REPO_ROOT) {
   const packageJsonPath = path.join(rootDir, "package.json");
+  const packageLockPath = path.join(rootDir, "package-lock.json");
   const tauriConfigPath = path.join(rootDir, "src-tauri", "tauri.conf.json");
   const packageJson = readJson(packageJsonPath);
   packageJson.version = version;
   writeJson(packageJsonPath, packageJson);
+
+  const packageLock = readJson(packageLockPath);
+  packageLock.version = version;
+  if (packageLock.packages?.[""]) {
+    packageLock.packages[""].version = version;
+  }
+  writeJson(packageLockPath, packageLock);
 
   const tauriConfig = readJson(tauriConfigPath);
   tauriConfig.version = version;

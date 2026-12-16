@@ -91,32 +91,17 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     setError(null);
     try {
-      const load = () =>
-        Promise.all([
-          getAppInfo(),
-          getEnvironment(),
-          getBackendStatus(),
-          getSettings(),
-          getStorageInfo(),
-          listModels(),
-          listSessions(100),
-        ]);
-      let values;
-      try {
-        values = await load();
-      } catch (cause) {
-        // A WebView can request commands while Tauri setup is still finishing
-        // on a cold start; retry briefly only for that transient condition.
-        const message =
-          typeof cause === "string"
-            ? cause
-            : typeof (cause as { message?: unknown })?.message === "string"
-              ? String((cause as { message: string }).message)
-              : "";
-        if (!/state not managed|not managed/i.test(message)) throw cause;
-        await new Promise((resolve) => window.setTimeout(resolve, 200));
-        values = await load();
-      }
+      // Windows are created only after setup registers managed state, so
+      // initial IPC calls do not race Tauri state registration.
+      const values = await Promise.all([
+        getAppInfo(),
+        getEnvironment(),
+        getBackendStatus(),
+        getSettings(),
+        getStorageInfo(),
+        listModels(),
+        listSessions(100),
+      ]);
       const [
         nextAppInfo,
         nextEnvironment,
