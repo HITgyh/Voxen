@@ -1,0 +1,202 @@
+name: Windows Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Validate, build NSIS installer and publish release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout exact tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify checked-out commit matches pushed tag
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          $head = (git rev-parse HEAD).Trim()
+          $tagCommit = (git rev-parse "$tag^{commit}").Trim()
+          if ($head -ne $tagCommit) {
+            throw "Checked out commit $head does not match tag $tag ($tagCommit). Refusing to build."
+          }
+          Write-Host "Building exact tag commit $tag = $head"
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
+
+      - name: Cache Rust registry, git dependencies and build output
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "src-tauri -> target"
+          cache-on-failure: true
+
+      - name: Validate version tag and manifest versions
+        run: node scripts/version-sync.mjs check "${{ github.ref_name }}"
+
+      - name: Fail clearly if a release already exists for this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          gh release view $tag --repo $env:GH_REPO --json tagName,isDraft *> $null
+          if ($LASTEXITCODE -eq 0) {
+            throw "A GitHub Release already exists for tag $tag. Refusing to overwrite or upload duplicate assets; delete the existing release manually before retrying."
+          }
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Release script tests
+        run: npm run test:scripts
+
+      - name: Frontend typecheck
+        run: npm run typecheck
+
+      - name: Frontend production build
+        run: npm run build
+
+      - name: Rust format check
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+
+      - name: Rust clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Repository quality gate script
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
+
+      - name: Stage verified NeMo-Speech.cpp runtime for installer bundling
+        run: ./scripts/stage-nemo-runtime.ps1
+
+      - name: Build Windows x64 NSIS installer
+        run: npm run tauri build -- --bundles nsis
+
+      - name: Verify installer, runtime contents and SHA-256 checksums
+        run: ./scripts/verify-release.ps1 -Tag "${{ github.ref_name }}"
+
+      - name: Create draft GitHub Release for the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          $createArgs = @("release", "create", $tag, "--repo", $env:GH_REPO, "--draft", "--verify-tag", "--title", "Voxen $tag", "--generate-notes")
+          if ($tag -match "-") {
+            $createArgs += "--prerelease"
+            Write-Host "Creating prerelease draft for $tag"
+          } else {
+            Write-Host "Creating stable release draft for $tag"
+          }
+          & gh @createArgs
+          if ($LASTEXITCODE -ne 0) {
+            throw "gh release create failed with exit code $LASTEXITCODE"
+          }
+          gh release view $tag --repo $env:GH_REPO --json isDraft,tagName
+
+      - name: Upload verified installer and checksums to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          $assets = @(Get-ChildItem -LiteralPath "release-assets" -File | Sort-Object Name | ForEach-Object { $_.FullName })
+          if ($assets.Count -ne 2) {
+            throw "Expected exactly installer + SHA256SUMS.txt in release-assets, found $($assets.Count) files."
+          }
+          & gh release upload $tag @assets --repo $env:GH_REPO
+          if ($LASTEXITCODE -ne 0) {
+            throw "gh release upload failed with exit code $LASTEXITCODE"
+          }
+          $view = gh release view $tag --repo $env:GH_REPO --json assets,isDraft,isPrerelease | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "Could not verify uploaded release assets." }
+          $uploadedNames = @($view.assets | ForEach-Object { $_.name } | Sort-Object)
+          $expectedNames = @($assets | ForEach-Object { Split-Path -Leaf $_ } | Sort-Object)
+          if (Compare-Object $uploadedNames $expectedNames) {
+            throw "Uploaded release assets do not match expected files. Actual: $($uploadedNames -join ', '); expected: $($expectedNames -join ', ')."
+          }
+          if ($view.isDraft -ne $true) {
+            throw "Release was expected to remain a draft until verification completes."
+          }
+          Write-Host "Draft release assets verified: $($uploadedNames -join ', ')"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          & gh release edit $tag --repo $env:GH_REPO --draft=false
+          if ($LASTEXITCODE -ne 0) {
+            throw "gh release edit --draft=false failed with exit code $LASTEXITCODE"
+          }
+          $view = gh release view $tag --repo $env:GH_REPO --json isDraft,url,assets | ConvertFrom-Json
+          if ($view.isDraft -ne $false) { throw "Release $tag is still a draft after publishing." }
+          Write-Host "Published release: $($view.url)"
+          Write-Host "Assets: $(@($view.assets | ForEach-Object { $_.name }) -join ', ')"
+
+      - name: Failure summary and unpublished draft cleanup
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          Write-Host "::error::Voxen release failed for $tag. No published release was produced if the failure happened before 'Publish GitHub Release'; inspect the failed step above."
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## Release failed for $tag"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Review the failed step above. Build/verification failures never publish a release."
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- If a draft release was created for this run, an attempt is made below to delete the unpublished draft. Published releases are never overwritten."
+          $ErrorActionPreference = "Continue"
+          try {
+            $infoJson = gh release view $tag --repo $env:GH_REPO --json isDraft,tagName 2>$null
+            if ($LASTEXITCODE -eq 0) {
+              $info = $infoJson | ConvertFrom-Json
+              if ($info.isDraft -eq $true) {
+                gh release delete $tag --repo $env:GH_REPO --yes
+                if ($LASTEXITCODE -eq 0) {
+                  Write-Host "Deleted unpublished draft release for $tag."
+                  Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Deleted the unpublished draft release for this tag."
+                } else {
+                  Write-Host "::warning::Could not delete draft release for $tag; remove it manually."
+                }
+              }
+            }
+          } catch {
+            Write-Host "No draft release cleanup was needed: $($_.Exception.Message)"
+          }
+          exit 1

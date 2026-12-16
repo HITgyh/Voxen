@@ -1,0 +1,213 @@
+# Verifies a Voxen Windows release build, copies the NSIS installer to a clean
+# release-assets directory and writes SHA256SUMS.txt.
+#
+# Fails (non-zero exit) if:
+#   - release tag or manifest versions are invalid/mismatched
+#   - required runtime resources (NeMo-Speech.cpp, CUDA DLLs, Silero VAD,
+#     ONNX Runtime) or license/notice files are missing
+#   - model weights were accidentally staged for bundling
+#   - voxen.exe is not x64 or its version metadata does not match the release
+#   - the NSIS installer is missing, misnamed or does not bundle runtime files
+#   - SHA-256 generation or verification fails
+#
+# Usage:
+#   pwsh -NoProfile -File scripts/verify-release.ps1 -Tag v0.1.0
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$Tag,
+    [string]$RepoRoot = "",
+    [string]$OutputDir = ""
+)
+
+$ErrorActionPreference = "Stop"
+
+if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
+    $RepoRoot = Split-Path -Parent $PSScriptRoot
+}
+$RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
+if ([string]::IsNullOrWhiteSpace($OutputDir)) {
+    $OutputDir = Join-Path $RepoRoot "release-assets"
+}
+
+$runtimeDirName = "nemo-speech-0.3.1-windows-x86_64-cuda"
+$requiredNemoDlls = @(
+    "nemo_speech_asr_c.dll", "nemo_speech_asr.dll", "nemo_speech_speechlm.dll",
+    "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "ggml-cuda.dll",
+    "llama.dll", "llama-common.dll",
+    "cublas64_13.dll", "cublasLt64_13.dll",
+    "vcomp140.dll", "concrt140.dll",
+    "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
+    "msvcp140_atomic_wait.dll", "msvcp140_codecvt_ids.dll",
+    "vcruntime140.dll", "vcruntime140_1.dll"
+)
+$requiredNemoLicenses = @(
+    "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "nvidia\cuda-runtime\EULA.txt"
+)
+
+function Assert-FileExists {
+    param([string]$Path, [string]$Description)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Missing required $Description`: $Path"
+    }
+    if ((Get-Item -LiteralPath $Path).Length -le 0) {
+        throw "Required $Description is empty: $Path"
+    }
+}
+
+function Get-PeMachine {
+    param([string]$Path)
+    $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $Path).Path)
+    if ($bytes.Length -lt 64) { throw "File is too small to be a PE executable: $Path" }
+    $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
+    if ($peOffset -lt 0 -or ($peOffset + 6) -ge $bytes.Length) {
+        throw "Invalid PE header offset in $Path"
+    }
+    return [BitConverter]::ToUInt16($bytes, $peOffset + 4)
+}
+
+function Assert-NoModelWeights {
+    param([string]$Root)
+    if (-not (Test-Path -LiteralPath $Root)) { return }
+    $forbiddenExtensions = @(".gguf", ".ggml", ".safetensors", ".pt", ".pth", ".ckpt", ".bin")
+    $files = Get-ChildItem -LiteralPath $Root -Recurse -File
+    foreach ($file in $files) {
+        $ext = $file.Extension.ToLowerInvariant()
+        if ($forbiddenExtensions -contains $ext) {
+            throw "Model weight/binary file must not be bundled: $($file.FullName)"
+        }
+        if ($ext -eq ".onnx" -and $file.Name -ne "silero_vad.onnx") {
+            throw "Unexpected ONNX model in bundle resources: $($file.FullName)"
+        }
+    }
+}
+
+Write-Host "==> Validating release tag and version manifests ($Tag)" -ForegroundColor Cyan
+& node (Join-Path $RepoRoot "scripts\version-sync.mjs") check $Tag
+if ($LASTEXITCODE -ne 0) {
+    throw "Release tag or version validation failed for $Tag."
+}
+$version = $Tag.Trim().Substring(1)
+$baseVersion = ($version -split "-")[0]
+
+$resourcesRoot = Join-Path $RepoRoot "src-tauri\resources"
+Write-Host "==> Verifying required bundled runtime resources" -ForegroundColor Cyan
+Assert-FileExists (Join-Path $resourcesRoot "vad\silero_vad.onnx") "Silero VAD ONNX model"
+Assert-FileExists (Join-Path $resourcesRoot "vad\SILERO_VAD_LICENSE.txt") "Silero VAD license"
+Assert-FileExists (Join-Path $resourcesRoot "onnxruntime\onnxruntime.dll") "ONNX Runtime DLL"
+Assert-FileExists (Join-Path $resourcesRoot "onnxruntime\ONNXRUNTIME_LICENSE.txt") "ONNX Runtime license"
+
+$nemoRoot = Join-Path $resourcesRoot "nemo-speech"
+$nemoBin = Join-Path $nemoRoot "bin"
+foreach ($dll in $requiredNemoDlls) {
+    Assert-FileExists (Join-Path $nemoBin $dll) "NeMo-Speech.cpp runtime DLL ($dll)"
+}
+$nemoLicenses = Join-Path $nemoRoot "share\licenses\nemo-speech"
+foreach ($license in $requiredNemoLicenses) {
+    Assert-FileExists (Join-Path $nemoLicenses $license) "NeMo-Speech.cpp license/notice ($license)"
+}
+Assert-FileExists (Join-Path $nemoRoot "runtime-info.json") "staged runtime manifest"
+$runtimeInfo = Get-Content -LiteralPath (Join-Path $nemoRoot "runtime-info.json") -Raw | ConvertFrom-Json
+$expectedArchiveSha = "bb10ec6dc4bbc0b385a3a8c104ec85e64453a66b55ed1b7634fb978ea3844279"
+if ($runtimeInfo.archiveSha256 -ne $expectedArchiveSha) {
+    throw "Staged NeMo runtime archive SHA-256 mismatch in runtime-info.json: $($runtimeInfo.archiveSha256)"
+}
+Assert-NoModelWeights -Root $resourcesRoot
+
+# Tauri copies bundle resources to target/release/<target> during bundling.
+$bundledResourcesRoot = Join-Path $RepoRoot "src-tauri\target\release"
+foreach ($relative in @(
+    "vad\silero_vad.onnx",
+    "onnxruntime\onnxruntime.dll",
+    "nemo-speech\bin\nemo_speech_asr_c.dll",
+    "nemo-speech\bin\ggml-cuda.dll",
+    "nemo-speech\bin\cublas64_13.dll",
+    "nemo-speech\bin\cublasLt64_13.dll",
+    "nemo-speech\share\licenses\nemo-speech\LICENSE",
+    "nemo-speech\share\licenses\nemo-speech\nvidia\cuda-runtime\EULA.txt"
+)) {
+    Assert-FileExists (Join-Path $bundledResourcesRoot $relative) "bundled release resource ($relative)"
+}
+Assert-NoModelWeights -Root (Join-Path $bundledResourcesRoot "nemo-speech")
+
+Write-Host "==> Verifying application executable" -ForegroundColor Cyan
+$appExe = Join-Path $RepoRoot "src-tauri\target\release\voxen.exe"
+Assert-FileExists $appExe "release executable voxen.exe"
+$appMachine = Get-PeMachine -Path $appExe
+if ($appMachine -ne 0x8664) {
+    throw ("Release executable is not x64 (PE machine 0x{0:X4}, expected 0x8664)." -f $appMachine)
+}
+$appVersion = (Get-Item -LiteralPath $appExe).VersionInfo
+$appProductVersion = $appVersion.ProductVersion
+$appFileVersion = $appVersion.FileVersion
+$validAppVersions = @($version, $baseVersion, "$baseVersion.0")
+if (($validAppVersions -notcontains $appProductVersion) -and ($validAppVersions -notcontains $appFileVersion)) {
+    throw "voxen.exe version metadata mismatch: FileVersion=$appFileVersion ProductVersion=$appProductVersion expected $version (base $baseVersion)."
+}
+
+Write-Host "==> Verifying NSIS installer and bundled files" -ForegroundColor Cyan
+$installerName = "Voxen_${version}_x64-setup.exe"
+$installerPath = Join-Path $RepoRoot "src-tauri\target\release\bundle\nsis\$installerName"
+Assert-FileExists $installerPath "NSIS installer ($installerName)"
+$installerMachine = Get-PeMachine -Path $installerPath
+# NSIS produces a 32-bit installer stub that installs the x64 application.
+if ($installerMachine -ne 0x014C) {
+    throw ("NSIS installer stub has unexpected PE machine 0x{0:X4} (expected 0x014C NSIS x86 stub; payload verified x64)." -f $installerMachine)
+}
+$nsiPath = Join-Path $RepoRoot "src-tauri\target\release\nsis\x64\installer.nsi"
+Assert-FileExists $nsiPath "generated NSIS script"
+$nsiContent = Get-Content -LiteralPath $nsiPath -Raw
+foreach ($requiredNsiEntry in @(
+    "voxen.exe",
+    "vad\silero_vad.onnx",
+    "onnxruntime\onnxruntime.dll",
+    "nemo-speech\bin\nemo_speech_asr_c.dll",
+    "nemo-speech\bin\nemo_speech_asr.dll",
+    "nemo-speech\bin\ggml-cuda.dll",
+    "nemo-speech\bin\cublas64_13.dll",
+    "nemo-speech\bin\cublasLt64_13.dll",
+    "nemo-speech\share\licenses\nemo-speech\LICENSE",
+    "nemo-speech\share\licenses\nemo-speech\NOTICE",
+    "nemo-speech\share\licenses\nemo-speech\nvidia\cuda-runtime\EULA.txt"
+)) {
+    if ($nsiContent -notmatch [Regex]::Escape($requiredNsiEntry)) {
+        throw "Generated NSIS installer script does not include required entry: $requiredNsiEntry"
+    }
+}
+if ($nsiContent -match '\.gguf') {
+    throw "Generated NSIS installer script unexpectedly references a GGUF model weight."
+}
+
+Write-Host "==> Generating SHA256SUMS.txt" -ForegroundColor Cyan
+if (Test-Path -LiteralPath $OutputDir) {
+    Remove-Item -LiteralPath $OutputDir -Recurse -Force
+}
+New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+$assetPath = Join-Path $OutputDir $installerName
+Copy-Item -LiteralPath $installerPath -Destination $assetPath -Force
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $assetPath).Hash.ToLowerInvariant()
+if ($hash.Length -ne 64) {
+    throw "SHA-256 generation failed for $installerName"
+}
+$checksumLine = "$hash  $installerName"
+$checksumPath = Join-Path $OutputDir "SHA256SUMS.txt"
+Set-Content -LiteralPath $checksumPath -Value $checksumLine -Encoding ASCII
+
+$parsed = @(Get-Content -LiteralPath $checksumPath | Where-Object { $_.Trim() -ne "" })
+if ($parsed.Count -ne 1 -or $parsed[0] -ne $checksumLine) {
+    throw "SHA256SUMS.txt verification failed."
+}
+$listedName = ($checksumLine -split '\s+', 2)[1]
+if ($listedName -ne $installerName -or -not (Test-Path -LiteralPath (Join-Path $OutputDir $listedName))) {
+    throw "SHA256SUMS.txt references missing or unexpected asset: $listedName"
+}
+$recheck = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $OutputDir $listedName)).Hash.ToLowerInvariant()
+if ($recheck -ne $hash) {
+    throw "SHA-256 re-verification failed for $installerName."
+}
+
+$installerSizeMb = [Math]::Round((Get-Item -LiteralPath $assetPath).Length / 1MB, 2)
+Write-Host "Release verification passed:" -ForegroundColor Green
+Write-Host "  Tag:       $Tag (version $version)"
+Write-Host "  Installer: $installerName ($installerSizeMb MB, x64 payload; NSIS x86 stub)"
+Write-Host "  Output:    $OutputDir"
+Write-Host "  SHA-256:   $hash"

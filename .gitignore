@@ -1,0 +1,150 @@
+# ============================================================
+# Voxen .gitignore
+# Track source, configuration, documentation, research reports,
+# small required runtime resources and lockfiles.
+# ============================================================
+
+# ---------- Dependencies & build output ----------
+node_modules/
+dist/
+dist-ssr/
+build/
+out/
+coverage/
+target/
+src-tauri/target/
+src-tauri/gen/
+*.tsbuildinfo
+src-tauri/target/release/bundle/
+
+# ---------- Environment, secrets & signing material ----------
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+*.pfx
+*.p12
+*.cer
+*.crt
+*.jks
+*.keystore
+*.mobileprovision
+*.provisionprofile
+secrets/
+.secrets/
+signing/
+certificates/
+*.sig
+tauri-signing-*
+*.ppk
+
+# ---------- Local application data & databases ----------
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.db-journal
+
+# ---------- Models, weights & large binaries ----------
+*.gguf
+*.gguf.partial
+*.ggml
+*.partial
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.onnx
+*.onnx.data
+*.tflite
+# Required small runtime VAD model (MIT) must stay tracked.
+!src-tauri/resources/vad/silero_vad.onnx
+
+# Research-only downloaded models, datasets, tools and virtualenvs
+research/benchmark/models/
+research/benchmark/datasets/
+research/benchmark/tools/
+research/benchmark/logs/
+research/benchmark/.venv/
+research/benchmark/.venv-*/
+research/benchmark/results/configs/model_checksums.txt
+
+# NeMo-Speech.cpp runtime is staged at release time from the official
+# verified archive and is intentionally not committed (large third-party
+# binaries). Only the placeholder README is tracked.
+src-tauri/resources/nemo-speech/*
+!src-tauri/resources/nemo-speech/README.md
+src-tauri/resources/nemo-speech/bin/
+src-tauri/resources/nemo-speech/share/
+
+# ---------- Audio recordings & exports ----------
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.aac
+*.ogg
+*.opus
+validation/recordings/
+validation/output/
+release-assets/
+
+# ---------- Logs, crash dumps & temporary files ----------
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.dmp
+*.mdmp
+*.stackdump
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+~$*
+
+# ---------- IDE / OS caches ----------
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+Desktop.ini
+.cache/
+.tmp/
+.temp/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.eslintcache
+
+# ---------- Validation evidence ----------
+# Keep reproducible procedures (READMEs) and tiny source fixtures; exclude
+# machine-specific screenshots, raw logs, captured audio and perf snapshots.
+validation/**/*.png
+validation/**/*.jpg
+validation/**/*.jpeg
+validation/**/*.gif
+validation/**/*.json
+validation/**/*.txt
+validation/**/*.csv
+validation/**/*.srt
+validation/**/*.vtt
+validation/**/*.log
+validation/**/*.wav
+validation/phase*/debug-*.png
+validation/phase*/*-crop.png
+validation/phase*/app*.log

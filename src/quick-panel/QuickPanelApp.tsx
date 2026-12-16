@@ -1,0 +1,462 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Icon } from "../components/Icon";
+import { useResolvedTheme } from "../hooks/useTheme";
+import { normalizeLanguage, setInterfaceLanguage, type AppLanguage } from "../i18n";
+import { friendlyApplicationName } from "../services/applicationNames";
+import {
+  findApplicationSource,
+  selectableApplicationSources,
+} from "../services/applicationSelection";
+import {
+  getAsrStatus,
+  getCaptureStatus,
+  getOverlayState,
+  getSettings,
+  hideOverlay,
+  hideQuickPanel,
+  listCaptureSources,
+  listModels,
+  openQuickPanelDashboard,
+  openQuickPanelSettings,
+  saveSettings,
+  showOverlay,
+  startCapture,
+  stopCapture,
+  toAppError,
+  type AppSettings,
+  type ApplicationSource,
+  type AsrStatus,
+  type CaptureStatus,
+  type ModelsResponse,
+  type OverlayState,
+} from "../services/tauri";
+
+const ACTIVE_STATES = [
+  "starting",
+  "capturing",
+  "stopping",
+  "device_changed",
+  "reconnecting",
+  "resuming",
+  "reconnected",
+];
+const RECONNECTING_STATES = ["device_changed", "reconnecting", "resuming"];
+
+export function QuickPanelApp() {
+  const { t } = useTranslation();
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [sources, setSources] = useState<ApplicationSource[]>([]);
+  const [capture, setCapture] = useState<CaptureStatus | null>(null);
+  const [asr, setAsr] = useState<AsrStatus | null>(null);
+  const [overlay, setOverlay] = useState<OverlayState | null>(null);
+  const [models, setModels] = useState<ModelsResponse | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const sourceSelectRef = useRef<HTMLSelectElement | null>(null);
+  const wasActiveRef = useRef(false);
+  const autoSelectedRef = useRef<string | null>(null);
+  useResolvedTheme(settings?.theme ?? "system");
+
+  const refreshSources = useCallback(async () => {
+    try {
+      const response = await listCaptureSources();
+      setSources(response.sources);
+    } catch {
+      // Source enumeration errors are reported when the user retries/selects.
+    }
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+    void (async () => {
+      try {
+        const [nextSettings, captureSnapshot, asrStatus, overlayState, modelsResponse] =
+          await Promise.all([
+            getSettings(),
+            getCaptureStatus(),
+            getAsrStatus(),
+            getOverlayState(),
+            listModels(),
+          ]);
+        if (disposed) return;
+        setSettings(nextSettings);
+        setInterfaceLanguage(nextSettings.language);
+        setCapture(captureSnapshot.status);
+        setAsr(asrStatus);
+        setOverlay(overlayState);
+        setModels(modelsResponse);
+      } catch (cause) {
+        if (!disposed) setError(toAppError(cause).message);
+      }
+      await refreshSources();
+      const register = async <T,>(event: string, handler: (payload: T) => void) => {
+        const unlisten = await listen<T>(event, (message) => handler(message.payload));
+        if (disposed) unlisten();
+        else unlisteners.push(unlisten);
+      };
+      await register<CaptureStatus>("capture-status", (next) => {
+        setCapture(next);
+        const nowActive = ACTIVE_STATES.includes(next.state);
+        if (wasActiveRef.current && !nowActive) {
+          void refreshSources();
+        }
+        wasActiveRef.current = nowActive;
+      });
+      await register<AsrStatus>("asr-status", (next) => setAsr(next));
+      await register<OverlayState>("overlay-state", (next) => setOverlay(next));
+      await register<string>("app-language", (next) => {
+        setInterfaceLanguage(next);
+      });
+      await register<AppSettings>("app-settings", (next) => {
+        setSettings(next);
+        setInterfaceLanguage(next.language);
+      });
+      try {
+        const unlistenFocus = await getCurrentWindow().onFocusChanged(({ payload }) => {
+          if (payload && !disposed) void refreshSources();
+        });
+        if (disposed) unlistenFocus();
+        else unlisteners.push(unlistenFocus);
+      } catch {
+        // Window focus refresh is optional; source selection still works.
+      }
+    })();
+    return () => {
+      disposed = true;
+      for (const unlisten of unlisteners) unlisten();
+    };
+  }, [refreshSources]);
+
+  const captureState = capture?.state ?? "idle";
+  const captureActive = ACTIVE_STATES.includes(captureState);
+  const reconnecting = RECONNECTING_STATES.includes(captureState);
+  const captureErrorState = ["error", "reconnect_failed", "target_process_exited"].includes(
+    captureState,
+  );
+  const asrState = asr?.state ?? "unloaded";
+  const asrError = asrState === "error";
+  const asrLoading = ["loading_runtime", "loading_model", "stopping"].includes(asrState);
+
+  const savedAppId = settings?.audio.applicationId ?? null;
+  const selectableSources = useMemo(
+    () => selectableApplicationSources(sources),
+    [sources],
+  );
+  const confirmedSource = useMemo(
+    () => findApplicationSource(sources, savedAppId),
+    [sources, savedAppId],
+  );
+  const confirmedValid = Boolean(savedAppId && confirmedSource?.captureSupported);
+  const sourceUnavailable = Boolean(savedAppId) && !confirmedValid;
+
+  const selectedModelId =
+    settings?.model.selection === "auto"
+      ? (models?.defaultModelId ?? "")
+      : (settings?.model.selection ?? "");
+  const modelInfo =
+    models?.models.find((model) => model.id === selectedModelId) ?? models?.models[0];
+  const licenseOk = Boolean(
+    modelInfo &&
+      (!modelInfo.license.includes("NVIDIA Open Model License") ||
+        settings?.onboarding.acceptedModelIds.includes(modelInfo.id) ||
+        (modelInfo.id === models?.defaultModelId && settings?.onboarding.modelNoticeAccepted)),
+  );
+  const modelUnavailable = Boolean(
+    !modelInfo || !modelInfo.installed || !licenseOk || !modelInfo.inferenceSupported,
+  );
+
+  async function persistSourceSelection(source: ApplicationSource) {
+    if (!settings) return;
+    setBusy("source");
+    setError(null);
+    setNotice(null);
+    try {
+      // Selecting a supported source immediately persists it as confirmed.
+      const saved = await saveSettings({
+        ...settings,
+        audio: {
+          ...settings.audio,
+          mode: "application",
+          applicationId: source.applicationId,
+          applicationName: source.displayName,
+          deviceId: null,
+          deviceName: null,
+        },
+      });
+      setSettings(saved);
+    } catch (cause) {
+      setError(toAppError(cause).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleSelectSource(applicationId: string) {
+    if (!settings) return;
+    if (captureActive) {
+      setError(t("quickPanel.v2.sourceChangedWhileCapturing"));
+      return;
+    }
+    if (!applicationId) return;
+    const source = selectableSources.find((item) => item.applicationId === applicationId);
+    if (!source) {
+      setError(t("quickPanel.v2.unavailable"));
+      return;
+    }
+    await persistSourceSelection(source);
+  }
+
+  // Same default-selection rule as Live Transcript: only when nothing has ever
+  // been saved; an unavailable saved identity is never silently replaced.
+  useEffect(() => {
+    if (!settings) return;
+    if (settings.audio.applicationId) return;
+    if (captureActive || busy !== null) return;
+    const first = selectableSources[0];
+    if (!first) return;
+    if (autoSelectedRef.current === first.applicationId) return;
+    autoSelectedRef.current = first.applicationId;
+    void persistSourceSelection(first);
+    // persistSourceSelection reads the latest settings closure from this render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings, captureActive, busy, selectableSources]);
+
+  async function handleStart() {
+    if (!settings?.audio.applicationId || busy) return;
+    setBusy("start");
+    setError(null);
+    setNotice(null);
+    try {
+      const snapshot = await startCapture(settings.audio.applicationId);
+      setCapture(snapshot.status);
+    } catch (cause) {
+      setError(toAppError(cause).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleStop() {
+    if (busy) return;
+    setBusy("stop");
+    setError(null);
+    try {
+      await stopCapture();
+    } catch (cause) {
+      setError(toAppError(cause).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleToggleOverlay() {
+    if (!overlay || busy) return;
+    setBusy("overlay");
+    setError(null);
+    try {
+      const next = overlay.visible ? await hideOverlay() : await showOverlay();
+      setOverlay(next);
+    } catch (cause) {
+      setError(toAppError(cause).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleLanguageChange(language: AppLanguage) {
+    if (!settings) return;
+    setInterfaceLanguage(language);
+    setError(null);
+    try {
+      const saved = await saveSettings({ ...settings, language });
+      setSettings(saved);
+      setInterfaceLanguage(saved.language);
+    } catch (cause) {
+      setInterfaceLanguage(settings.language);
+      setError(toAppError(cause).message);
+    }
+  }
+
+  if (!settings) {
+    return (
+      <div className="quick-panel quick-panel--loading">
+        <div className="quick-panel__drag" data-tauri-drag-region>
+          <span className="quick-panel__logo">
+            <Icon name="wave" size={16} />
+          </span>
+          <span>{t("quickPanel.title")}</span>
+        </div>
+        {error && <div className="quick-panel__notice quick-panel__notice--danger">{error}</div>}
+      </div>
+    );
+  }
+
+  const statusLabel = reconnecting
+    ? t("quickPanel.v2.reconnecting")
+    : captureActive
+      ? t("quickPanel.v2.capturing")
+      : captureErrorState
+        ? t("quickPanel.v2.stopped")
+        : t("quickPanel.v2.ready");
+
+  type PrimaryAction = {
+    label: string;
+    disabled: boolean;
+    run: () => void | Promise<void>;
+  };
+  let primary: PrimaryAction;
+  if (reconnecting) {
+    primary = { label: t("quickPanel.v2.reconnecting"), disabled: true, run: () => {} };
+  } else if (captureActive) {
+    primary = { label: t("quickPanel.v2.stop"), disabled: busy !== null, run: handleStop };
+  } else if (!confirmedValid) {
+    primary = {
+      label: t("quickPanel.v2.selectSourceAction"),
+      disabled: busy !== null,
+      run: async () => {
+        setError(sourceUnavailable ? t("quickPanel.v2.unavailable") : null);
+        await refreshSources();
+        sourceSelectRef.current?.focus();
+      },
+    };
+  } else if (modelUnavailable) {
+    primary = {
+      label: t("quickPanel.v2.openModels"),
+      disabled: false,
+      run: () => openQuickPanelSettings("models"),
+    };
+  } else if (asrError) {
+    primary = {
+      label: t("quickPanel.v2.retry"),
+      disabled: false,
+      run: () => openQuickPanelDashboard(),
+    };
+  } else if (captureErrorState) {
+    primary = { label: t("quickPanel.v2.retry"), disabled: busy !== null, run: handleStart };
+  } else if (asrLoading) {
+    primary = { label: t("quickPanel.modelLoading"), disabled: true, run: () => {} };
+  } else {
+    primary = { label: t("quickPanel.v2.start"), disabled: busy !== null, run: handleStart };
+  }
+
+  const selectValue = selectableSources.some((source) => source.applicationId === savedAppId)
+    ? (savedAppId ?? "")
+    : "";
+
+  return (
+    <div className="quick-panel quick-panel--minimal">
+      <header className="quick-panel__header">
+        <div className="quick-panel__drag" data-tauri-drag-region>
+          <span className="quick-panel__logo">
+            <Icon name="wave" size={16} />
+          </span>
+          <div className="quick-panel__heading quick-panel__heading--inline">
+            <span className="quick-panel__status-dot" data-state={captureState} aria-hidden="true" />
+            <span className="quick-panel__status" data-state={captureState}>
+              {statusLabel}
+            </span>
+          </div>
+        </div>
+        <div className="quick-panel__header-actions">
+          <button
+            type="button"
+            className="quick-panel__icon-btn"
+            aria-label={t("quickPanel.v2.close")}
+            title={t("quickPanel.v2.close")}
+            onClick={() => void hideQuickPanel()}
+          >
+            ×
+          </button>
+        </div>
+      </header>
+
+      <div className="quick-panel__body">
+        {error && (
+          <div className="quick-panel__notice quick-panel__notice--danger" role="alert">
+            {error}
+          </div>
+        )}
+        {notice && !error && (
+          <div className="quick-panel__notice quick-panel__notice--info" role="status">
+            {notice}
+          </div>
+        )}
+
+        <div className="quick-panel__source-field">
+          <select
+            ref={sourceSelectRef}
+            className="quick-panel__select quick-panel__select--large"
+            aria-label={t("quickPanel.v2.selectSource")}
+            value={selectValue}
+            disabled={captureActive || busy !== null}
+            onChange={(event) => void handleSelectSource(event.target.value)}
+          >
+            <option value="">{t("quickPanel.v2.selectSource")}</option>
+            {selectableSources.map((source) => (
+              <option key={source.applicationId} value={source.applicationId}>
+                {friendlyApplicationName(source)}
+              </option>
+            ))}
+          </select>
+          {sourceUnavailable && (
+            <div className="quick-panel__warn" role="status">
+              {t("quickPanel.v2.unavailable")}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="quick-panel__primary quick-panel__primary--minimal">
+        <button
+          type="button"
+          className="quick-panel__primary-btn"
+          disabled={primary.disabled || busy !== null}
+          onClick={() => void primary.run()}
+        >
+          {busy === "start"
+            ? t("quickPanel.starting")
+            : busy === "stop"
+              ? t("quickPanel.stopping")
+              : primary.label}
+        </button>
+        <button
+          type="button"
+          className="quick-panel__secondary-btn"
+          disabled={!overlay || busy !== null}
+          onClick={() => void handleToggleOverlay()}
+        >
+          {overlay?.visible
+            ? t("quickPanel.v2.hideSubtitles")
+            : t("quickPanel.v2.showSubtitles")}
+        </button>
+      </div>
+
+      <footer className="quick-panel__footer quick-panel__footer--minimal">
+        <button
+          type="button"
+          onClick={() =>
+            void openQuickPanelSettings("general").catch((cause) =>
+              setError(toAppError(cause).message),
+            )
+          }
+        >
+          {t("quickPanel.v2.settings")}
+        </button>
+        <select
+          className="quick-panel__language"
+          aria-label={t("quickPanel.v2.language")}
+          value={normalizeLanguage(settings.language)}
+          onChange={(event) => void handleLanguageChange(event.target.value as AppLanguage)}
+        >
+          <option value="en-US">English</option>
+          <option value="zh-CN">简体中文</option>
+        </select>
+      </footer>
+    </div>
+  );
+}

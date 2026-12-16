@@ -1,0 +1,23 @@
+{
+  "python_main": "3.12.16 (isolated research/benchmark/.venv)",
+  "python_faster_whisper": "3.14.6 (existing conda env 'dl')",
+  "python_qwen": "3.14.6 (research/benchmark/.venv-qwen; not used for completed runs)",
+  "faster_whisper": "1.2.1",
+  "ctranslate2": "4.8.1",
+  "sherpa_onnx": "2.0.4",
+  "onnxruntime": "1.29.0",
+  "jiwer": "ERR [WinError 2] \u7cfb\u7edf\u627e\u4e0d\u5230\u6307\u5b9a\u7684\u6587\u4ef6\u3002",
+  "numpy": "ERR [WinError 2] \u7cfb\u7edf\u627e\u4e0d\u5230\u6307\u5b9a\u7684\u6587\u4ef6\u3002",
+  "scipy": "ERR [WinError 2] \u7cfb\u7edf\u627e\u4e0d\u5230\u6307\u5b9a\u7684\u6587\u4ef6\u3002",
+  "nemo_speech_cpp": "v0.3.1 (nemo-speech-0.3.1-windows-x86_64-cuda, official GitHub release; MODEL FEATURES show backend_cuda, punctuation, realtime_websocket)",
+  "qwen_asr": "0.0.6 wheel + transformers 4.57.6 + accelerate + librosa stub; 0.6B Transformers benchmark run (50 LS utts); 1.7B/vLLM not run",
+  "models": {
+    "faster_whisper_large_v3_turbo": "ModelScope pengzhendong/faster-whisper-large-v3-turbo model.bin 1617884929 bytes",
+    "faster_whisper_small_en": "ModelScope Systran/faster-whisper-small.en model.bin 483545366 bytes",
+    "parakeet_tdt_0_6b_v3_q8_0_gguf": "ModelScope nv-community/parakeet-tdt-0.6b-v3 parakeet-tdt-0.6b-v3.q8_0.gguf",
+    "nemotron_streaming_en_0_6b_q8_0_gguf": "ModelScope nv-community/nemotron-speech-streaming-en-0.6b nemotron-speech-streaming-en-0.6b.q8_0.gguf",
+    "sherpa_parakeet_v3_int8": "GitHub k2-fsa/sherpa-onnx asr-models sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+    "sherpa_zipformer_kroko": "GitHub k2-fsa/sherpa-onnx asr-models sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2",
+    "qwen3_asr_0_6b": "ModelScope Qwen/Qwen3-ASR-0.6B (downloaded and run on 50 LibriSpeech utts)"
+  }
+}

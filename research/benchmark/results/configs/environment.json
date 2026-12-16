@@ -1,0 +1,23 @@
+{
+  "captured_utc": "2026-12-15T11:07:44Z",
+  "os": "Windows 11 Education 10.0.26300 (Windows-11-10.0.26300-SP0 reported by Python)",
+  "cpu": "Intel Core i5-13400F (10 cores / 16 logical threads)",
+  "ram_gib": 32,
+  "gpu": "NVIDIA GeForce RTX 4060 Ti, 8188 MiB, compute capability 8.9",
+  "nvidia_driver": "616.92",
+  "target_hardware_note": "Target is RTX 4060 8GB + 16GB RAM on Windows, and Apple Silicon 16GB on macOS 15+; only RTX 4060 Ti 8GB / Windows was available for measurements.",
+  "datasets": {
+    "librispeech_test_clean": "200 deterministic utterances (seed 20261215) from openslr/librispeech_asr all/test.clean/0000.parquet; 1459.74 s; 3955 reference words",
+    "earnings22_cleaned_aa": "ArtificialAnalysis/Earnings22-Cleaned-AA, 6 files, 6900.94 s, 16082 reference words",
+    "continuous_34min": "Earnings22 files 4474955 + 4483046 concatenated, 2067.74 s, 4635 reference words",
+    "vad_segments": "energy VAD, 296 segments, max 25 s, 250 ms padding, 6757.08 s total"
+  },
+  "normalization": "Primary: official Whisper English normalizer (openai/whisper normalizers/english.py + english.json, MIT). Secondary: lowercase/punctuation-stripped normalizer in scripts/common.py.",
+  "gpu_memory_note": "nvidia-smi whole-GPU memory includes ~1.3 GB Windows desktop baseline; incremental model use is not isolated per process.",
+  "caveats": [
+    "No macOS hardware available; all macOS results are NOT TESTED.",
+    "Qwen3-ASR 0.6B offline Transformers was measured on 50 LibriSpeech utterances (2.26% WER, RTF 0.1202, 2.72 GB RSS, 3788 MB GPU total). Qwen3-ASR 1.7B and vLLM streaming were NOT TESTED.",
+    "One Nemotron Earnings22 RTF run partially overlapped a short Parakeet chunk job; WER unaffected, RTF slightly pessimistic.",
+    "CUDA 12 DLLs for CTranslate2 were taken from a local installation directory (D:/app/Davinci); clean machines need CUDA 12 runtime + cuDNN 9."
+  ]
+}

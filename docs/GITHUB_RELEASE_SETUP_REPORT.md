@@ -1,0 +1,280 @@
+# GitHub Release Setup Report — Voxen
+
+Date: 2026-12-16
+Scope: repository cleanup/Git hygiene, public documentation, Windows CI, tag-triggered automated
+release pipeline, NSIS installer verification, version synchronization, dependency audit, and local
+release verification. No GitHub push, tag push, or public release was performed by this task.
+
+## 1. Git repository state
+
+### Before changes
+
+- Repository root: `D:/SyncWinMac/Voxen` (`git rev-parse --show-toplevel`).
+- Existing `.git` directory present; **not re-initialized**, not deleted, not reset.
+- Current branch: `master`.
+- Commits: none (`git log --oneline -5` → `your current branch 'master' does not have any commits yet`).
+- Remotes: none (`git remote -v` empty).
+- Config user: `HITgyh <905479603@qq.com>` (local Git config only; not added to repository files).
+- All project files were untracked; no history was rewritten.
+
+### After changes
+
+- Preserved existing `.git` on `master`.
+- Added comprehensive `.gitignore` and `.gitattributes`.
+- Staged 295 files (~27 MB) after review; staged content reviewed for unwanted artifacts, secrets,
+  large binaries, model weights, recordings, and personal paths.
+- Created one local initial commit:
+  `Initial commit: Voxen Windows desktop application`
+  (no remote configured; no push/pull/tag operation performed).
+- Remaining working tree is clean relative to that commit except ignored local build/validation
+  artifacts intentionally excluded from Git.
+- No remote URL was invented or added. `origin` remains unconfigured.
+
+## 2. Files included in Git (staged/committed inventory)
+
+Total: **295 tracked files** (including `docs/GITHUB_RELEASE_SETUP_REPORT.md`), approximately 27 MB.
+
+| Area | Count | Notable contents |
+|---|---:|---|
+| `.github/workflows/` | 2 | `ci-windows.yml`, `release.yml` (old `ci.yml` replaced to avoid duplicate workflows) |
+| Root files | 12 | `.gitignore`, `.gitattributes`, `README.md`, `RESEARCH_HANDOFF.md`, `THIRD_PARTY_NOTICES.md`, `package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts`, `index.html`, `overlay.html`, `quick-panel.html` |
+| `src/` | 52 | React/TypeScript application source, styles, i18n locales, hooks, stores, services, overlay and Quick Panel entries |
+| `src-tauri/` | 112 | Rust source (`asr/`, `audio/`, `commands/`, `models/`, `overlay/`, `sessions/`, `settings/`, `storage/`, `transcript/`, `vocabulary/`, etc.), `Cargo.toml`, `Cargo.lock`, `build.rs`, `tauri.conf.json`, capabilities, icons, required runtime resources |
+| `src-tauri/resources/` | 5 | `vad/silero_vad.onnx` + `SILERO_VAD_LICENSE.txt`, `onnxruntime/onnxruntime.dll` + `ONNXRUNTIME_LICENSE.txt`, `nemo-speech/README.md` placeholder |
+| `scripts/` | 6 | `check.ps1`, `install-nemo-runtime.ps1`, `stage-nemo-runtime.ps1`, `verify-release.ps1`, `version-sync.mjs`, `version-sync.test.mjs` |
+| `docs/` | 39 | Public guides (`README`, installation, user guide, architecture, dependency manifest, privacy, GitHub setup, release guide, CI/CD architecture, this report), 5 curated screenshots under `docs/images/`, and 23 development/phase documents under `docs/development/` |
+| `licenses/` | 1 | `NVIDIA-Open-Model-License.html` snapshot |
+| `research/` | 60 | Research reports and architecture docs, benchmark scripts and third-party normalizer stubs, benchmark result JSON/Markdown/config snapshots (~3.5 MB) |
+| `validation/` | 11 | Reproducible validation READMEs for phases 1–8/UI refinement plus small phase3 launch fixtures (`player_a.html`, `play_wav_loop.ps1`) |
+
+The initial staged content was reviewed with `git diff --cached --name-only`, extension audits,
+secret scans, `.gitignore` checks, and broken-link checks. No unexpected generated outputs,
+dependencies, build caches, model weights, recordings, secrets, certificates, or personal paths were
+staged.
+
+## 3. Files excluded from Git (`.gitignore` decisions)
+
+- **Dependencies/build output:** `node_modules/`, `dist/`, `build/`, `target/`, `src-tauri/target/`,
+  `src-tauri/gen/`, `src-tauri/target/release/bundle/`, `*.tsbuildinfo`, `coverage/`, `release-assets/`.
+- **Environment/secrets/signing:** `.env`, `.env.*`, `*.local`, `*.pem`, `*.key`, `*.pfx`, `*.p12`,
+  `*.cer`, `*.crt`, `*.jks`, `*.keystore`, `*.mobileprovision`, `secrets/`, `.secrets/`, `signing/`,
+  `certificates/`, `*.sig`, `tauri-signing-*`, `*.ppk`.
+- **Local data/recordings:** `*.db`, `*.db-shm`, `*.db-wal`, `*.sqlite*`, `*.wav`, `*.mp3`, `*.flac`,
+  `*.m4a`, `*.aac`, `*.ogg`, `*.opus`, `validation/recordings/`, `validation/output/`.
+- **Model weights/large research assets:** `*.gguf`, `*.gguf.partial`, `*.ggml`, `*.safetensors`,
+  `*.pt`, `*.pth`, `*.ckpt`, `*.bin`, `*.onnx` **except** the required VAD model
+  `!src-tauri/resources/vad/silero_vad.onnx`; `research/benchmark/models/`, `datasets/`, `tools/`,
+  `logs/`, `.venv/`, `.venv-*/`, `results/configs/model_checksums.txt`.
+- **Staged NeMo runtime:** `src-tauri/resources/nemo-speech/*` ignored except tracked placeholder
+  `README.md` (`bin/`, `share/`, `runtime-info.json` ignored). Staged locally by
+  `scripts/stage-nemo-runtime.ps1` at release time from the verified official archive.
+- **Logs/crash/temp:** `*.log`, `*.dmp`, `*.mdmp`, `*.stackdump`, `*.obj`, `*.pdb`, `*.ilk`, `*.exp`,
+  `*.tmp`, `*.temp`, `*.bak`, `*.orig`, `*.rej`, `~$*`.
+- **IDE/OS/Python caches:** `.vscode/*` (keeps `extensions.json`), `.idea/`, `*.iml`, `.DS_Store`,
+  `Thumbs.db`, `Desktop.ini`, `.cache/`, `__pycache__/`, `*.py[cod]`, `.pytest_cache/`,
+  `.mypy_cache/`, `.ruff_cache/`, `.eslintcache`.
+- **Validation evidence:** retained reusable procedures (READMEs) and tiny launch fixtures; ignored
+  local screenshots/logs/JSON/CSV/raw audio/perf snapshots under `validation/**` (machine-specific
+  local evidence). Curated public screenshots copied into tracked `docs/images/`.
+
+### ONNX and native-binary decision
+
+- `src-tauri/resources/vad/silero_vad.onnx` (2.2 MB, MIT) — required runtime asset; explicitly
+  un-ignored and tracked.
+- `src-tauri/resources/onnxruntime/onnxruntime.dll` (17.8 MB, MIT, v1.28.2) — required runtime
+  asset; tracked with license text.
+- `research/benchmark/models/**/*.onnx` and other research model files — downloadable/temporary
+  benchmark artifacts; ignored.
+- NeMo-Speech.cpp runtime DLLs — required at runtime and bundled in the release installer, but large
+  third-party binaries (~630 MB staged) are acquired reproducibly from the verified upstream
+  archive during release staging rather than committed to Git. A release-time download failure is a
+  build failure (no silent omission).
+
+## 4. Documentation and repository organization
+
+- Rewrote root `README.md` with logo, tagline, product introduction, key features, curated
+  screenshots, supported platform (Windows 11 x64 only), system requirements, installation,
+  first-run setup, model download, usage, audio capture explanation, language support, architecture,
+  privacy, dependencies/licenses, known limitations, development setup, building from source,
+  roadmap, contributing, license status, and documentation index.
+- Created public guides: `docs/README.md`, `docs/INSTALLATION_GUIDE.md`, `docs/USER_GUIDE.md`,
+  `docs/ARCHITECTURE.md`, `docs/DEPENDENCY_MANIFEST.md`, `docs/PRIVACY_AND_DATA_POLICY.md`,
+  `docs/GITHUB_SETUP.md`, `docs/RELEASE_GUIDE.md`, `docs/CI_CD_ARCHITECTURE.md`, this report.
+- Preserved all existing development history: moved phase plans/reports/review package and focused
+  refinement reports into `docs/development/` (with a `docs/development/README.md` index) and fixed
+  internal relative links. Research materials/benchmark results remained under `research/`; no
+  reports were deleted.
+- Added curated real application screenshots in `docs/images/` (Dashboard, diagnostics, Live
+  Transcript selector, Quick Panel, floating subtitles) from existing validation captures; no
+  fabricated screenshots.
+- Removed machine-specific absolute paths from tracked docs/fixtures and benchmark result metadata
+  (`<repo-root>` placeholders / relative paths), and sanitized tracked benchmark JSON path strings
+  while preserving all measured results/transcripts.
+- **License:** no existing Voxen application license file was found. No arbitrary `LICENSE` was
+  created. README/docs explain options (MIT, Apache-2.0, GPL-3.0, proprietary) and state the
+  decision is left to the repository owner. Third-party model/library licenses are documented
+  independently in `THIRD_PARTY_NOTICES.md` (updated for current bundled runtime) and
+  `docs/DEPENDENCY_MANIFEST.md`.
+
+## 5. Dependency audit summary
+
+| Dependency | Version / size | Required at runtime | Bundled in installer | Git | License / redistribution | Acquisition |
+|---|---|---|---|---|---|---|
+| NeMo-Speech.cpp Windows x64 CUDA runtime | v0.3.1, 20 DLLs, ~630.1 MB staged | Yes (ASR) | **Yes** (`resources/nemo-speech/`) | No | Apache-2.0 + upstream third-party notices; CUDA/cuBLAS under NVIDIA CUDA EULA; MSVC runtime DLLs as packaged upstream | Official GitHub release archive 508,634,333 bytes, SHA-256 `bb10ec6dc4bbc0b385a3a8c104ec85e64453a66b55ed1b7634fb978ea3844279`; verified by `scripts/stage-nemo-runtime.ps1` |
+| CUDA/cuBLAS DLLs (`ggml-cuda.dll`, `cublas64_13.dll`, `cublasLt64_13.dll`) | CUDA 13-compatible from NeMo archive | Yes for CUDA | **Yes** | No | NVIDIA CUDA Toolkit EULA Attachment A redistributables; EULA bundled | Same verified archive |
+| Silero VAD v5 ONNX | 2,204,103 bytes, SHA-256 `f6f4407b...8e09b31` | Yes | **Yes** (`resources/vad/`) | **Yes** | MIT | Bundled upstream model + license |
+| ONNX Runtime | 1.28.2, 17,799,168 bytes, SHA-256 `7f66f939...7d8a25` | Yes | **Yes** (`resources/onnxruntime/`) | **Yes** | MIT | Bundled official Windows x64 DLL + license |
+| Nemotron Speech Streaming EN 0.6B Q8_0 | 699,872,960 bytes, SHA-256 `d9a01898...03812d` | Yes (model) | No | No | NVIDIA Open Model License | User-initiated Model Manager download, size+SHA verified |
+| Parakeet TDT 0.6B v3 Q8_0 | 713,975,456 bytes, SHA-256 `e3880d0a...f4d32e` | Optional; inference unsupported | No | No | CC-BY-4.0 | Registered/downloadable only |
+| WebView2 / NVIDIA driver / Windows APIs | OS/user-provided | Yes | No | No | OS/vendor terms | Windows 11 / user driver |
+
+Full details (including Rust/npm direct dependency versions, NeMo license tree, staged file paths,
+and unresolved compliance notes) are in `docs/DEPENDENCY_MANIFEST.md`.
+
+## 6. Installer configuration and local build results
+
+- `src-tauri/tauri.conf.json` bundling:
+  - target `nsis`, `installMode: currentUser`
+  - resources: `vad/silero_vad.onnx` + license, `onnxruntime/onnxruntime.dll` + license,
+    `resources/nemo-speech/` → `nemo-speech/`.
+- Added `scripts/stage-nemo-runtime.ps1` to verify and stage the official NeMo runtime (20 required
+  DLLs + full upstream `share/licenses/nemo-speech/` tree including CUDA EULA + doc README +
+  `runtime-info.json`).
+- Added `scripts/verify-release.ps1` to fail on missing runtime/license/model-weight violations,
+  x64/version mismatch, missing/misnamed installer, missing NSIS payload entries, or checksum
+  failure, and to produce `release-assets/<installer>` + `release-assets/SHA256SUMS.txt`.
+- **Local NSIS build performed successfully** with staged runtime:
+  - `src-tauri/target/release/voxen.exe`: 16,898,048 bytes; FileVersion/ProductVersion `0.1.0`;
+    PE machine `0x8664` (x64).
+  - `src-tauri/target/release/bundle/nsis/Voxen_0.1.0_x64-setup.exe`: 492,786,814 bytes
+    (469.96 MiB); FileVersion/ProductVersion `0.1.0`; NSIS stub PE machine `0x014C` (32-bit NSIS
+    installer stub); generated `installer.nsi` confirmed to include `nemo-speech\bin\*` runtime
+    DLLs, NeMo licenses/CUDA EULA, Silero VAD, ONNX Runtime and `voxen.exe`; no `.gguf` references.
+  - `release-assets/SHA256SUMS.txt`:
+    `1f326a5a781927e64310bba8003ffb783cd876441c8fc9350763f4b46455ca8f  Voxen_0.1.0_x64-setup.exe`
+    (verified with `sha256sum` and re-hash check).
+- `scripts/verify-release.ps1 -Tag v0.1.0` → `Release verification passed`.
+- `scripts/stage-nemo-runtime.ps1` verified local archive SHA-256
+  `bb10ec6d...84279` and staged 20 DLLs / 630.1 MB; negative test with a fake archive failed with
+  checksum mismatch exit 1.
+- Negative validation: malformed tag (`badtag`) exit 1; mismatched version (`v0.2.0`) exit 1.
+- **Not performed:** clean Windows VM installation validation.
+
+## 7. Version synchronization strategy
+
+- Added `scripts/version-sync.mjs` + `scripts/version-sync.test.mjs`:
+  - `check [tag]`: strict tag parser (stable `vX.Y.Z`, prerelease `vX.Y.Z-(alpha|beta|rc).N`),
+    rejects malformed tags, verifies `package.json`, `src-tauri/tauri.conf.json`,
+    `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock` (`voxen` package) all match.
+  - `set <version>`: updates all four manifests from one input; tested on a temp fixture.
+  - `print`: prints current versions.
+- `package.json` scripts: `test:scripts`, `version:check`, `version:set`.
+- Frontend fallback version now imports `package.json` instead of hardcoded `"0.1.0"` in
+  `src/app/AppShell.tsx`; runtime `get_app_info` uses `env!("CARGO_PKG_VERSION")` from
+  `src-tauri/Cargo.toml`; Tauri installer metadata/name derives from `tauri.conf.json`.
+- Workflow uses tag as expected release version and fails if manifests mismatch; exact tag commit is
+  verified against `HEAD` before build.
+
+## 8. CI workflow design
+
+`.github/workflows/ci-windows.yml`:
+- Triggers: push/PR to `master`, `workflow_dispatch`; `permissions: contents: read`; concurrency
+  cancellation per ref.
+- `windows-latest`, Node 24 + npm cache, Rust stable x86_64-pc-windows-msvc + rustfmt/clippy,
+  Swatinem/rust-cache.
+- `npm ci`, release script tests, version manifest check, typecheck, Vite build, cargo fmt check,
+  clippy `-D warnings`, cargo tests, `scripts/check.ps1`, `npm run tauri build -- --no-bundle`.
+- Uploads temporary `voxen.exe` artifact retention **7 days**.
+- Does not publish releases. Records that hardware-dependent CUDA/ASR/WASAPI tests are `#[ignore]`d
+  and not run on hosted runners (13 ignored reported, not claimed passed).
+- Actions pinned to commit SHAs (checkout v7.0.1, setup-node v7.2.0, upload-artifact v7.0.2,
+  rust-toolchain v1, rust-cache v2.9.3).
+
+## 9. Release workflow design
+
+`.github/workflows/release.yml`:
+- Trigger: push tags `v*`; `permissions: contents: write`; concurrency per tag.
+- Checks out exact tag ref, verifies `HEAD == tag^{commit}`, validates tag/version manifests with
+  `scripts/version-sync.mjs check`, fails early if a release already exists for tag.
+- Setup Node/Rust caches, `npm ci`, release script tests, quality checks (`typecheck`, build, fmt,
+  clippy, cargo test, `scripts/check.ps1`).
+- Stages NeMo runtime (`scripts/stage-nemo-runtime.ps1`), builds NSIS
+  (`npm run tauri build -- --bundles nsis`), runs `scripts/verify-release.ps1 -Tag <tag>`.
+- Creates **draft** GitHub Release using GitHub CLI + `GITHUB_TOKEN` (`--verify-tag`,
+  `--generate-notes`, `--prerelease` for prerelease tags), uploads installer + `SHA256SUMS.txt`,
+  verifies uploaded asset names and draft state, then publishes (`--draft=false`).
+- On failure, writes a clear failure summary and attempts to delete only an unpublished draft;
+  published releases are never overwritten. Duplicate release check fails clearly.
+- Uses minimum `contents: write` permission, no PAT, no signing keys/certs/secrets, no updater.
+- Workflow YAML syntax validated locally with PyYAML; `scripts/check.ps1` passed; local NSIS build,
+  staging, verification, and checksums succeeded. **GitHub-hosted execution is pending** first push
+  and has not been claimed as passed.
+
+## 10. Local validation summary
+
+| Check | Result |
+|---|---|
+| `npm run test:scripts` | **6 passed, 0 failed** (tag parsing valid/invalid, manifest sync, `setVersion` fixture) |
+| `npm run version:check` | Pass (all 4 manifests = 0.1.0) |
+| `npm run typecheck` | Pass |
+| `npm run build` | Pass |
+| `cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check` | Pass |
+| `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | Pass |
+| `cargo test --manifest-path src-tauri/Cargo.toml` | **153 passed, 0 failed, 13 ignored** (hardware-dependent ignored tests not run) |
+| `scripts/check.ps1` | `All Voxen quality checks passed.` |
+| `scripts/stage-nemo-runtime.ps1` | Verified archive hash; staged 20 DLLs + licenses (630.1 MB) |
+| `npm run tauri build -- --bundles nsis` | Built `Voxen_0.1.0_x64-setup.exe` (492,786,814 bytes) |
+| `scripts/verify-release.ps1 -Tag v0.1.0` | Passed; SHA-256 `1f326a5a...55ca8f`; `SHA256SUMS.txt` verified |
+| Workflow YAML syntax | Valid for both workflow files |
+| `.gitignore` validations | Required resources/source/docs trackable; build/models/logs/secrets excluded |
+| Git push | **Not performed** (no remote configured/pushed) |
+| GitHub Actions run | **Pending** first user upload/tag run |
+
+## 11. Unresolved blockers / open items
+
+1. **Voxen application license not selected** — no `LICENSE` file exists; owner must choose
+   (MIT/Apache-2.0/GPL/proprietary) before public open-source distribution. Not a CI blocker, but a
+   repository/legal decision blocker.
+2. **Clean Windows VM installer validation pending** — local NSIS build/verification passed, but a
+   fresh-VM install/run (with/without NVIDIA GPU) has not been executed; treat as release-readiness
+   blocker before claiming broad clean-machine portability.
+3. **CUDA/VC++ runtime redistribution legal review** — upstream archive ships CUDA EULA +
+   third-party notices and the installer bundles those files unmodified; final legal/compliance
+   review for public binary distribution is recommended. If bundling CUDA runtime is not accepted,
+   the fallback (manual runtime install) would make the installer functionally incomplete for ASR
+   and is a release blocker.
+4. **GitHub Actions not yet observed on GitHub** — pending first push/tag run; workflow design has
+   only local syntax/script/build validation.
+5. **Code signing / clean-machine SmartScreen** — unsigned installer may trigger SmartScreen;
+   code signing is future work. No automatic updater/signing is configured.
+6. **Hardware-dependent tests** — CUDA/ASR/WASAPI integration tests remain ignored on hosted CI and
+   require manual/self-hosted NVIDIA validation.
+
+## 12. Exact commands for the user next
+
+The repository is local-only with no remote. Create an empty GitHub repository manually (no
+README/license/.gitignore), then from the repository root in PowerShell/Git Bash:
+
+```bash
+# 1. Configure the real remote URL you created (replace USERNAME)
+git remote add origin https://github.com/USERNAME/Voxen.git
+git remote -v
+
+# 2. Verify local state / commit
+git status
+git log --oneline -1
+
+# 3. Initial upload (only after reviewing; no automation has pushed)
+git push -u origin master
+
+# 4. Trigger the first automated Windows release build
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Then open GitHub → **Actions** → **Windows Release** to inspect the tag-triggered run and GitHub →
+**Releases** to verify `Voxen_0.1.0_x64-setup.exe` and `SHA256SUMS.txt`.
+
+If `origin` already exists, inspect it with `git remote -v` before changing it; never force-push.
+For later releases use `npm run version:set -- 0.2.0`, commit/push `master`, then `git tag v0.2.0`
+and `git push origin v0.2.0` (see `docs/GITHUB_SETUP.md` and `docs/RELEASE_GUIDE.md`).

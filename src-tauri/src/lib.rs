@@ -1,0 +1,351 @@
+mod actions;
+mod asr;
+mod audio;
+mod commands;
+mod error;
+mod events;
+mod export;
+mod i18n;
+mod models;
+mod overlay;
+mod paths;
+mod platform;
+mod quick_panel;
+mod sessions;
+mod settings;
+mod shortcuts;
+mod startup;
+mod storage;
+mod transcript;
+mod tray;
+mod vocabulary;
+
+use std::sync::{Arc, Mutex, RwLock};
+
+use tauri::Manager;
+
+use crate::asr::worker::AsrManager;
+use crate::audio::live::CaptureManager;
+use crate::error::AppError;
+use crate::events::{NoopEventSink, SharedEventSink, TauriEventSink};
+use crate::models::download::ModelDownloadManager;
+use crate::models::ModelRegistry;
+use crate::overlay::{OverlayManager, MAIN_LABEL, OVERLAY_LABEL};
+use crate::paths::AppPaths;
+use crate::platform::{EnvironmentInfo, EnvironmentProbe, SystemEnvironmentProbe};
+use crate::quick_panel::{QuickPanelManager, QUICK_PANEL_LABEL};
+use crate::sessions::{PersistingEventSink, SessionManager};
+use crate::settings::{store::SettingsStore, AppSettings};
+use crate::storage::Database;
+use crate::vocabulary::VocabularyRuntime;
+
+pub struct AppState {
+    pub paths: AppPaths,
+    settings: RwLock<AppSettings>,
+    pub storage: Mutex<Database>,
+    pub models: ModelRegistry,
+    pub environment: EnvironmentInfo,
+    pub events: SharedEventSink,
+    pub asr: Arc<AsrManager>,
+    pub capture: Arc<CaptureManager>,
+    pub sessions: Arc<SessionManager>,
+    pub model_downloads: Arc<ModelDownloadManager>,
+    pub vocabulary: Arc<RwLock<VocabularyRuntime>>,
+}
+
+impl AppState {
+    pub fn initialize(paths: AppPaths) -> Result<Self, AppError> {
+        Self::initialize_with_sink(paths, Arc::new(NoopEventSink))
+    }
+
+    pub fn initialize_with_sink(paths: AppPaths, sink: SharedEventSink) -> Result<Self, AppError> {
+        paths.ensure_directories()?;
+
+        let settings_store = SettingsStore::new(paths.settings_file.clone());
+        let settings = settings_store.load()?;
+        // Persist the normalized defaults on first launch so the file is always valid.
+        settings_store.save(&settings)?;
+
+        let storage = Database::open(&paths.database_file)?;
+        let vocabulary_terms = storage.enabled_vocabulary_terms().unwrap_or_default();
+        let vocabulary = Arc::new(RwLock::new(VocabularyRuntime {
+            terms: vocabulary_terms,
+            correction_enabled: settings.vocabulary.correction_enabled,
+        }));
+        let models = ModelRegistry::new(paths.models_dir.clone());
+        let environment = SystemEnvironmentProbe.probe();
+        // The session manager opens its own WAL connection and recovers any
+        // interrupted sessions left by a previous run/crash.
+        let sessions = Arc::new(SessionManager::new(&paths, Arc::clone(&sink))?);
+        let events: SharedEventSink = Arc::new(PersistingEventSink::new_with_vocabulary(
+            Arc::clone(&sink),
+            Arc::clone(&sessions),
+            Arc::clone(&vocabulary),
+        ));
+        let asr = Arc::new(AsrManager::new(
+            paths.clone(),
+            environment.cuda_device_detected,
+            settings.inference.backend,
+            Arc::clone(&events),
+        ));
+        let model_downloads = Arc::new(ModelDownloadManager::new(Arc::clone(&events)));
+        let capture = Arc::new(CaptureManager::with_session_manager(
+            paths.clone(),
+            Arc::clone(&asr),
+            Arc::clone(&events),
+            Arc::clone(&sessions),
+        ));
+
+        Ok(Self {
+            paths,
+            settings: RwLock::new(settings),
+            storage: Mutex::new(storage),
+            models,
+            environment,
+            events,
+            asr,
+            capture,
+            sessions,
+            model_downloads,
+            vocabulary,
+        })
+    }
+
+    pub fn settings_snapshot(&self) -> AppSettings {
+        self.settings
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Refresh the in-memory correction snapshot used for live final transcript
+    /// events. Raw persistence remains independent and always stores the
+    /// untouched ASR text plus its own corrected copy.
+    pub fn refresh_vocabulary_runtime(&self) {
+        let terms = {
+            let db = self.storage.lock().unwrap_or_else(|e| e.into_inner());
+            db.enabled_vocabulary_terms().unwrap_or_default()
+        };
+        let correction_enabled = self.settings_snapshot().vocabulary.correction_enabled;
+        let mut guard = self.vocabulary.write().unwrap_or_else(|e| e.into_inner());
+        guard.terms = terms;
+        guard.correction_enabled = correction_enabled;
+    }
+
+    pub fn replace_settings(&self, settings: AppSettings) {
+        *self.settings.write().unwrap_or_else(|e| e.into_inner()) = settings;
+    }
+
+    /// Serialize settings mutations (commands and overlay geometry persistence),
+    /// sanitize, write atomically, then update the in-memory snapshot.
+    pub fn modify_settings(
+        &self,
+        mutate: impl FnOnce(&mut AppSettings),
+    ) -> Result<AppSettings, AppError> {
+        let mut guard = self.settings.write().unwrap_or_else(|e| e.into_inner());
+        let mut next = guard.clone();
+        mutate(&mut next);
+        next.sanitize();
+        let store = SettingsStore::new(self.paths.settings_file.clone());
+        store.save(&next)?;
+        *guard = next.clone();
+        Ok(next)
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let paths = AppPaths::resolve(app.handle())?;
+            let sink: SharedEventSink = Arc::new(TauriEventSink::new(app.handle().clone()));
+            let state = AppState::initialize_with_sink(paths, sink)?;
+            let startup_preferences = state.settings_snapshot().startup;
+            app.manage(state);
+            let overlay = OverlayManager::new(app.handle().clone())?;
+            app.manage(overlay);
+            let quick_panel = QuickPanelManager::new(app.handle().clone())?;
+            app.manage(quick_panel);
+            match crate::tray::TrayManager::new(app.handle()) {
+                Ok(manager) => {
+                    app.manage(manager);
+                }
+                Err(error) if error.code == "tray_already_initialized" => {
+                    eprintln!("[voxen] tray icon already exists; skipping duplicate creation");
+                }
+                Err(error) => return Err(error.into()),
+            }
+            let shortcuts = crate::shortcuts::ShortcutManager::new(app.handle().clone())?;
+            app.manage(shortcuts);
+            // Startup preferences: optional minimized main window and explicit
+            // overlay restoration. Recording is never auto-started.
+            if startup_preferences.start_minimized {
+                if let Some(main) = app.get_webview_window(MAIN_LABEL) {
+                    if let Err(error) = main.minimize() {
+                        eprintln!("[voxen] could not start minimized: {error}");
+                    }
+                }
+            }
+            if startup_preferences.restore_overlay {
+                if let Some(overlay) = app.try_state::<OverlayManager>() {
+                    if let Err(error) = overlay.show() {
+                        eprintln!("[voxen] could not restore overlay on startup: {error}");
+                    }
+                }
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                if window.label() == OVERLAY_LABEL {
+                    // Closing the overlay hides it; capture/ASR keep running.
+                    api.prevent_close();
+                    if let Some(overlay) = window.app_handle().try_state::<OverlayManager>() {
+                        let _ = overlay.hide();
+                    }
+                } else if window.label() == QUICK_PANEL_LABEL {
+                    // Closing the Quick Panel hides it; capture/ASR keep running.
+                    api.prevent_close();
+                    if let Some(quick) = window.app_handle().try_state::<QuickPanelManager>() {
+                        let _ = quick.hide();
+                    }
+                } else if window.label() == MAIN_LABEL {
+                    // Closing the main window hides it to the system tray.
+                    // Capture, overlay and shortcuts keep running; explicit
+                    // Exit Voxen (sidebar/tray) follows the safe finalization flow.
+                    api.prevent_close();
+                    if let Some(main) = window.app_handle().get_webview_window(MAIN_LABEL) {
+                        let _ = main.hide();
+                    }
+                }
+            }
+            tauri::WindowEvent::Moved(position) if window.label() == OVERLAY_LABEL => {
+                if let Some(overlay) = window.app_handle().try_state::<OverlayManager>() {
+                    overlay.on_moved(*position);
+                }
+            }
+            tauri::WindowEvent::Resized(size) if window.label() == OVERLAY_LABEL => {
+                if let Some(overlay) = window.app_handle().try_state::<OverlayManager>() {
+                    overlay.on_resized(*size);
+                }
+            }
+            tauri::WindowEvent::Moved(position) if window.label() == MAIN_LABEL => {
+                if let Some(overlay) = window.app_handle().try_state::<OverlayManager>() {
+                    overlay.on_main_moved(*position);
+                }
+            }
+            tauri::WindowEvent::Resized(size) if window.label() == MAIN_LABEL => {
+                if let Some(overlay) = window.app_handle().try_state::<OverlayManager>() {
+                    overlay.on_main_resized(*size);
+                }
+            }
+            tauri::WindowEvent::Moved(position) if window.label() == QUICK_PANEL_LABEL => {
+                if let Some(quick) = window.app_handle().try_state::<QuickPanelManager>() {
+                    quick.on_moved(*position);
+                }
+            }
+            _ => {}
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::app::get_app_info,
+            commands::app::get_environment,
+            commands::app::get_backend_status,
+            commands::app::open_data_directory,
+            commands::settings::get_settings,
+            commands::settings::save_settings,
+            commands::settings::reset_settings,
+            commands::settings::open_settings_section,
+            commands::storage::get_storage_info,
+            commands::storage::list_sessions,
+            commands::models::list_models,
+            commands::models::accept_model_license,
+            commands::models::download_model,
+            commands::models::cancel_model_download,
+            commands::models::get_model_download_status,
+            commands::models::verify_model,
+            commands::models::remove_model,
+            commands::models::open_model_license,
+            commands::asr::get_asr_status,
+            commands::asr::load_asr_model,
+            commands::asr::unload_asr_model,
+            commands::asr::start_test_transcription,
+            commands::asr::stop_transcription,
+            commands::asr::pick_wav_file,
+            commands::capture::list_capture_sources,
+            commands::capture::get_capture_status,
+            commands::capture::start_capture,
+            commands::capture::stop_capture,
+            commands::capture::get_active_session,
+            commands::library::list_history_sessions,
+            commands::library::get_session_detail,
+            commands::library::delete_session,
+            commands::library::export_session,
+            commands::library::copy_to_clipboard,
+            commands::overlay::get_overlay_state,
+            commands::overlay::show_overlay,
+            commands::overlay::hide_overlay,
+            commands::overlay::update_overlay_preferences,
+            commands::overlay::set_overlay_editing,
+            commands::overlay::reset_overlay_position,
+            commands::overlay::show_main_window,
+            commands::overlay::open_overlay_settings,
+            commands::overlay::request_exit,
+            commands::overlay::exit_application,
+            commands::vocabulary::list_vocabulary,
+            commands::vocabulary::create_vocabulary_entry,
+            commands::vocabulary::update_vocabulary_entry,
+            commands::vocabulary::set_vocabulary_enabled,
+            commands::vocabulary::delete_vocabulary_entry,
+            commands::vocabulary::import_vocabulary_content,
+            commands::vocabulary::import_vocabulary_file,
+            commands::vocabulary::export_vocabulary_file,
+            commands::library::update_session_details,
+            commands::library::add_session_tag,
+            commands::library::remove_session_tag,
+            commands::library::set_segment_edited_text,
+            commands::system::get_startup_status,
+            commands::system::set_start_with_windows,
+            commands::system::get_shortcut_status,
+            commands::overlay::show_quick_panel,
+            commands::overlay::hide_quick_panel,
+            commands::overlay::open_quick_panel_dashboard,
+            commands::overlay::open_quick_panel_settings,
+            commands::overlay::open_quick_panel_page,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building Voxen")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Some(manager) = app_handle.try_state::<crate::shortcuts::ShortcutManager>() {
+                    manager.shutdown();
+                }
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initialize_creates_settings_and_database_in_isolated_dirs() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = AppPaths::from_dirs(dir.path().join("config"), dir.path().join("data"));
+        let state = AppState::initialize(paths.clone()).expect("initialize");
+
+        assert!(paths.settings_file.exists());
+        assert!(paths.database_file.exists());
+        assert!(paths.models_dir.exists());
+        assert_eq!(state.settings_snapshot(), AppSettings::default());
+
+        let info = state
+            .storage
+            .lock()
+            .expect("lock storage")
+            .storage_info()
+            .expect("storage info");
+        assert_eq!(info.schema_version, storage::SCHEMA_VERSION);
+        assert_eq!(info.journal_mode.to_lowercase(), "wal");
+        assert_eq!(state.models.default_model_id(), models::PRIMARY_MODEL_ID);
+    }
+}

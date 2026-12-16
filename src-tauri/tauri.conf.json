@@ -1,0 +1,102 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Voxen",
+  "version": "0.1.0",
+  "identifier": "com.voxen.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Voxen",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 1024,
+        "minHeight": 680,
+        "center": true,
+        "resizable": true,
+        "fullscreen": false,
+        "backgroundColor": "#0b0d12"
+      },
+      {
+        "label": "overlay",
+        "title": "Voxen Subtitles",
+        "url": "overlay.html",
+        "width": 900,
+        "height": 180,
+        "minWidth": 360,
+        "minHeight": 96,
+        "center": false,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "focus": false,
+        "shadow": false,
+        "maxWidth": 1600,
+        "maxHeight": 600
+      },
+      {
+        "label": "quick-panel",
+        "title": "Voxen Quick Panel",
+        "url": "quick-panel.html",
+        "width": 320,
+        "height": 220,
+        "minWidth": 300,
+        "minHeight": 190,
+        "maxWidth": 420,
+        "maxHeight": 360,
+        "center": false,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": false,
+        "transparent": false,
+        "alwaysOnTop": false,
+        "skipTaskbar": true,
+        "visible": false,
+        "focus": false,
+        "backgroundColor": "#0b0d12"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:1420 http://127.0.0.1:1420"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "Voxen",
+    "shortDescription": "Local-first real-time English speech recognition",
+    "longDescription": "Voxen turns live English speech from your applications into accurate local transcripts with low latency. Audio stays on your device.",
+    "category": "Productivity",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "resources": {
+      "resources/vad/silero_vad.onnx": "vad/silero_vad.onnx",
+      "resources/vad/SILERO_VAD_LICENSE.txt": "vad/SILERO_VAD_LICENSE.txt",
+      "resources/onnxruntime/onnxruntime.dll": "onnxruntime/onnxruntime.dll",
+      "resources/onnxruntime/ONNXRUNTIME_LICENSE.txt": "onnxruntime/ONNXRUNTIME_LICENSE.txt",
+      "resources/nemo-speech/": "nemo-speech/"
+    }
+  }
+}

@@ -1,0 +1,185 @@
+# Release Guide
+
+Voxen releases are produced by a tag-triggered GitHub Actions workflow that runs on
+`windows-latest`. Pushing a valid version tag builds the exact tagged commit, runs quality checks,
+stages the verified NeMo-Speech.cpp runtime, builds the NSIS installer, verifies required files and
+checksums, and publishes a GitHub Release with the installer and `SHA256SUMS.txt`.
+
+## 1. Version convention
+
+Accepted tags:
+
+- Stable: `v0.1.0`, `v0.2.0`, `v1.0.0`, `v1.0.1`
+- Prerelease: `v0.1.0-alpha.1`, `v0.1.0-beta.1`, `v0.1.0-rc.1`
+
+Rejected: tags without `v`, incomplete versions, leading-zero numbers, unsupported channels,
+missing/invalid prerelease numbers, build metadata, or any other malformed form. Validation is
+implemented by `scripts/version-sync.mjs` and tested by `scripts/version-sync.test.mjs` via
+`npm run test:scripts`.
+
+### Version synchronization strategy
+
+The single source of truth for a release is the pushed Git tag, with `package.json` as the
+developer-edited version source. `scripts/version-sync.mjs` keeps these files synchronized and the
+release workflow refuses to build if any mismatch exists:
+
+- `package.json` (`version`) — also used as frontend fallback version (`src/app/AppShell.tsx`)
+- `src-tauri/tauri.conf.json` (`version`) — Tauri bundle/installer version and filename
+- `src-tauri/Cargo.toml` (`[package] version`) — Rust crate/app version (`env!("CARGO_PKG_VERSION")`
+  exposed by `get_app_info`, Windows executable metadata)
+- `src-tauri/Cargo.lock` (`voxen` package version)
+
+Commands:
+
+```bash
+# Set all manifests to a new version (with or without leading v)
+npm run version:set -- 0.2.0
+npm run version:set -- 0.2.0-beta.1
+
+# Check all manifests match each other
+npm run version:check
+
+# Validate a release tag and all manifests match it
+node scripts/version-sync.mjs check v0.2.0
+```
+
+Do not edit the four version locations independently; use the script.
+
+## 2. Prerequisites for a release
+
+- `master` contains the intended release commit and CI is green.
+- Working tree is clean.
+- Version manifests match the intended tag (`npm run version:check`).
+- Repository owner has configured `origin` and pushed `master`.
+- No GitHub Release already exists for the intended tag.
+- The repository is on GitHub with Actions enabled.
+
+## 3. Local pre-release validation (recommended)
+
+```powershell
+# 1. Checks
+powershell -ExecutionPolicy Bypass -File scripts/check.ps1
+
+# 2. Stage the official verified NeMo-Speech.cpp runtime into src-tauri/resources/nemo-speech
+pwsh -NoProfile -File scripts/stage-nemo-runtime.ps1
+
+# 3. Build Windows x64 NSIS installer
+npm run tauri build -- --bundles nsis
+
+# 4. Verify resources, architecture, metadata, installer contents, generate checksums
+pwsh -NoProfile -File scripts/verify-release.ps1 -Tag v0.1.0
+```
+
+Expected outputs:
+
+- `src-tauri/target/release/voxen.exe` — Windows x64 application executable
+- `src-tauri/target/release/bundle/nsis/Voxen_<version>_x64-setup.exe`
+- `release-assets/Voxen_<version>_x64-setup.exe`
+- `release-assets/SHA256SUMS.txt` (one line: `<lowercase sha256>  <installer filename>`)
+
+Installer filename is deterministic from Tauri's `productName` (`Voxen`) and version:
+`Voxen_<version>_x64-setup.exe`.
+
+Local staging contents are ignored by Git. You can remove `src-tauri/resources/nemo-speech/{bin,share}`
+and `release-assets/` afterwards if desired.
+
+## 4. Creating a release
+
+```bash
+# After committing and pushing master:
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Later releases:
+
+```bash
+npm run version:set -- 0.2.0
+git add package.json src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json
+git commit -m "Release v0.2.0"
+git push origin master
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Pushing the tag triggers `.github/workflows/release.yml`.
+
+## 5. What the release workflow does
+
+1. Checks out the exact pushed tag commit (`ref: github.ref`, `fetch-depth: 0`) and verifies
+   `HEAD == git rev-parse <tag>^{commit}`.
+2. Validates tag format and all manifest versions with `scripts/version-sync.mjs check <tag>`.
+3. Fails clearly if a GitHub Release already exists for the tag.
+4. Installs Node.js 24 and stable Rust with `npm ci`.
+5. Runs release-script tests, typecheck, frontend build, `cargo fmt --check`, clippy `-D warnings`,
+   `cargo test`, and `scripts/check.ps1`.
+6. Runs `scripts/stage-nemo-runtime.ps1` to download the official v0.3.1 Windows x64 CUDA archive,
+   verify SHA-256 `bb10ec6d...84279`, and copy required DLLs + license/notice/CUDA EULA files into
+   `src-tauri/resources/nemo-speech`.
+7. Builds the NSIS installer (`npm run tauri build -- --bundles nsis`).
+8. Runs `scripts/verify-release.ps1 -Tag <tag>`:
+   - required NeMo/CUDA/VAD/ONNX resources and licenses exist,
+   - no `.gguf`/model weights are staged or referenced by the NSIS script,
+   - `voxen.exe` is x64 PE and its version metadata matches the release,
+   - installer exists at the deterministic expected name, is marked x64, and generated NSIS script
+     contains the required runtime files/licenses,
+   - copies installer to `release-assets/` and writes/verifies `SHA256SUMS.txt`.
+9. Creates a **draft** GitHub Release with GitHub-generated release notes (`--generate-notes`,
+   `--verify-tag`, `--prerelease` for prerelease tags).
+10. Uploads `Voxen_<version>_x64-setup.exe` and `SHA256SUMS.txt` to the draft and verifies the
+    uploaded asset list.
+11. Publishes the draft only after verification succeeds (`gh release edit --draft=false`).
+12. On any failure, writes a failure summary to the Actions summary and attempts to delete an
+    unpublished draft release for the tag; published releases are never overwritten.
+
+## 6. Expected release assets
+
+| Asset | Description |
+|---|---|
+| `Voxen_<version>_x64-setup.exe` | Windows x64 NSIS per-user installer. Bundles the app executable, Silero VAD ONNX, ONNX Runtime DLL, and staged NeMo-Speech.cpp/CUDA runtime DLLs + licenses. Does **not** include Nemotron/Parakeet model weights. |
+| `SHA256SUMS.txt` | SHA-256 checksum line for the installer. Verify with `Get-FileHash` or `sha256sum -c` after downloading both files. |
+
+## 7. Signing and security
+
+- The current pipeline produces an **unsigned** installer. Windows SmartScreen may warn about an
+  unknown publisher. No certificate or private key is created or committed.
+- Do not add certificates/signing keys to the repository or workflow logs. Code signing is future
+  release infrastructure work.
+- Tauri updater signing is intentionally **not** configured; Voxen has no automatic update checking
+  or installation in this release pipeline.
+- Workflow uses GitHub's built-in `GITHUB_TOKEN` (`contents: write` only for release creation);
+  no personal access token is required.
+
+## 8. Inspecting results
+
+- GitHub → **Actions** → **Windows Release** → latest tag run.
+- Check the run summary for CI scope/failure details and each step log.
+- GitHub → **Releases** → verify tag, release title, generated notes, prerelease flag, asset names,
+  and SHA-256.
+
+## 9. Failure recovery
+
+- **Tag/version validation fails:** run `npm run version:check`/`scripts/version-sync.mjs check <tag>`,
+  synchronize versions with `npm run version:set -- <version>`, commit, and ensure the tag points
+  to the fixed commit before retrying.
+- **Quality checks fail:** fix locally, run `scripts/check.ps1`, push `master` if needed, and
+  re-tag only if no release was published.
+- **Runtime download/checksum fails:** verify GitHub release availability/network; rerun the
+  workflow. The staging script re-verifies the archive digest on every run.
+- **Installer missing/architecture/version/verification fails:** fix build/config and rerun; no
+  release is published because publication is the final step after all verification.
+- **Draft upload fails:** workflow failure cleanup attempts to delete the draft; if any draft
+  remains, delete it manually in GitHub Releases before retrying.
+- **Release already exists:** the workflow fails clearly. For a published release, do not delete or
+  overwrite it casually—publish a new patch/pre-release version. For an unpublished draft, delete
+  it manually before rerunning.
+- **First-run status:** the workflows were validated locally for YAML syntax, version parsing,
+  NSIS build, staging, verification, and checksum generation. Actual GitHub-hosted execution is
+  **pending** until you create the repository, push, and run the first tag workflow.
+
+## 10. Clean-machine validation limitation
+
+Local NSIS build verification confirms the installer and generated NSIS script include the required
+files, licenses, x64 payload, and matching version/checksum. Installation on a fresh clean Windows
+11 VM (with and without an NVIDIA GPU) has **not** been completed yet; do not claim clean-machine
+portability until that validation is performed.

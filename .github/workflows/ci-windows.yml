@@ -1,0 +1,93 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-checks:
+    name: Windows checks (hardware-independent)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
+
+      - name: Cache Rust registry, git dependencies and build output
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "src-tauri -> target"
+          cache-on-failure: true
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Release script tests
+        run: npm run test:scripts
+
+      - name: Version manifest consistency
+        run: npm run version:check
+
+      - name: Frontend typecheck
+        run: npm run typecheck
+
+      - name: Frontend production build
+        run: npm run build
+
+      - name: Rust format check
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+
+      - name: Rust clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Rust tests (hardware-independent)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Repository quality gate script
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
+
+      - name: Tauri release build (no installer bundle)
+        run: npm run tauri build -- --no-bundle
+
+      - name: Record hardware-dependent test scope
+        if: always()
+        run: |
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## CI scope"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Hosted `windows-latest` has no NVIDIA GPU and no interactive audio endpoint."
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Hardware-dependent CUDA/ASR/WASAPI tests are marked `#[ignore]` and were **not run**; they remain separate manual/self-hosted validation."
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- The NSIS installer and GitHub Release are built only by the tag-triggered release workflow."
+
+      - name: Upload temporary Windows build artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: voxen-windows-x64-ci-${{ github.run_id }}-${{ github.run_attempt }}
+          path: src-tauri/target/release/voxen.exe
+          retention-days: 7
+          if-no-files-found: error

@@ -1,0 +1,653 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "../../components/Button";
+import { Icon } from "../../components/Icon";
+import { StatusPill, type PillTone } from "../../components/StatusPill";
+import { useAsrEngine } from "../../hooks/useAsrEngine";
+import { captureErrorToAppError, useLiveCapture } from "../../hooks/useLiveCapture";
+import { friendlyApplicationName } from "../../services/applicationNames";
+import {
+  applicationBadgeText,
+  findApplicationSource,
+  selectableApplicationSources,
+} from "../../services/applicationSelection";
+import {
+  formatDurationMs,
+  formatSegmentRange,
+  modelSelectionId,
+  shortId,
+} from "../../services/format";
+import {
+  openSettingsSection,
+  toAppError,
+  type CaptureState,
+} from "../../services/tauri";
+import { useAppStore } from "../../stores/AppStore";
+import { sessionStatusPresentation } from "../history/sessionStatus";
+
+const RUNNING_STATES: CaptureState[] = [
+  "starting",
+  "capturing",
+  "stopping",
+  "device_changed",
+  "reconnecting",
+  "resuming",
+  "reconnected",
+];
+const RECONNECTING_STATES: CaptureState[] = ["device_changed", "reconnecting", "resuming"];
+
+function captureStatePresentation(
+  state: CaptureState | undefined,
+  t: (key: string) => string,
+): { label: string; tone: PillTone } {
+  switch (state) {
+    case "starting":
+      return { label: t("live.capture.starting"), tone: "warn" };
+    case "capturing":
+    case "reconnected":
+      return { label: t("live.capture.capturing"), tone: "accent" };
+    case "stopping":
+      return { label: t("live.capture.stopping"), tone: "warn" };
+    case "device_changed":
+      return { label: t("live.capture.deviceChanged"), tone: "warn" };
+    case "reconnecting":
+      return { label: t("live.capture.reconnecting"), tone: "warn" };
+    case "resuming":
+      return { label: t("live.capture.resuming"), tone: "warn" };
+    case "reconnected":
+      return { label: t("live.capture.reconnected"), tone: "good" };
+    case "reconnect_failed":
+      return { label: t("live.capture.reconnectFailed"), tone: "danger" };
+    case "target_process_exited":
+      return { label: t("live.capture.targetExited"), tone: "danger" };
+    case "error":
+      return { label: t("live.capture.error"), tone: "danger" };
+    default:
+      return { label: t("live.capture.idle"), tone: "muted" };
+  }
+}
+
+export function LivePage() {
+  const { t } = useTranslation();
+  const store = useAppStore();
+  const { settings, models } = store;
+  const streamContainerRef = useRef<HTMLDivElement | null>(null);
+  const sourcePickerRef = useRef<HTMLDivElement | null>(null);
+  const [overlayActionError, setOverlayActionError] = useState<string | null>(null);
+
+  const selectedModelId = models
+    ? modelSelectionId(settings?.model.selection ?? "auto", models.defaultModelId)
+    : null;
+  const selectedModel =
+    models?.models.find((model) => model.id === selectedModelId) ?? models?.models[0];
+
+  const engine = useAsrEngine({
+    modelId: selectedModel?.id ?? null,
+    onModelsChanged: store.refreshModels,
+    onSettingsChanged: store.applySettings,
+    onEngineChanged: store.refreshBackendStatus,
+  });
+
+  const capture = useLiveCapture({
+    confirmedApplicationId: settings?.audio.applicationId ?? null,
+    onSelectSource: async (source) => {
+      if (!settings) throw toAppError("Settings are still loading.");
+      // Selecting a valid supported source immediately makes it the active
+      // confirmed source for Live Transcript, Quick Panel and tray actions.
+      await store.saveSettings({
+        ...settings,
+        audio: {
+          ...settings.audio,
+          mode: "application",
+          applicationId: source.applicationId,
+          applicationName: source.displayName,
+          deviceId: null,
+          deviceName: null,
+        },
+      });
+    },
+    onCaptureStarted: () => engine.resetTranscript(),
+  });
+
+  useEffect(() => {
+    const container = streamContainerRef.current;
+    if (container) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [engine.transcript.partial?.revision, engine.transcript.finals.length]);
+
+  useEffect(() => {
+    if (capture.error) return;
+    // No-op: capture errors drive the notice; clearing happens via Dismiss.
+  }, [capture.error]);
+
+  if (!settings || !models || !selectedModel) return null;
+
+  const status = engine.status;
+  const captureStatus = capture.status;
+  const captureMetrics = capture.metrics;
+  const captureState: CaptureState = captureStatus?.state ?? "idle";
+  const captureRunning = RUNNING_STATES.includes(captureState);
+  const reconnecting = RECONNECTING_STATES.includes(captureState);
+  const captureErrorState = ["error", "reconnect_failed", "target_process_exited"].includes(
+    captureState,
+  );
+  const capturePres = captureStatePresentation(captureState, t);
+
+  const allSources = capture.sources?.sources ?? [];
+  const selectableSources = selectableApplicationSources(allSources);
+  const confirmedId = settings.audio.applicationId;
+  const confirmedSource = findApplicationSource(allSources, confirmedId);
+  const confirmedValid = Boolean(
+    confirmedId && confirmedSource && confirmedSource.captureSupported,
+  );
+  const savedSourceUnavailable = Boolean(confirmedId) && Boolean(capture.sources) && !confirmedValid;
+  const selectedSource =
+    capture.selectedId && capture.selectedId !== ""
+      ? (selectableSources.find((source) => source.applicationId === capture.selectedId) ?? null)
+      : null;
+  const selectedValid = Boolean(selectedSource);
+  const selectedApplicationId = selectedSource?.applicationId ?? null;
+  const activeSource =
+    (captureRunning && captureStatus?.application) ||
+    selectedSource ||
+    (confirmedValid ? confirmedSource : null);
+  const savedSourceName = confirmedId
+    ? friendlyApplicationName(settings.audio.applicationName ?? "")
+    : "";
+  const sourceLabel = activeSource
+    ? friendlyApplicationName(activeSource)
+    : savedSourceName;
+  const selectedDisplaySource =
+    selectedSource ?? (confirmedValid ? confirmedSource : null);
+  const selectedDisplayName = selectedDisplaySource
+    ? friendlyApplicationName(selectedDisplaySource)
+    : "";
+
+  const licenseAccepted =
+    !selectedModel.license.includes("NVIDIA Open Model License") ||
+    settings.onboarding.acceptedModelIds.includes(selectedModel.id) ||
+    settings.onboarding.modelNoticeAccepted;
+  const modelUnavailable =
+    selectedModel.id !== models.defaultModelId ||
+    !selectedModel.installed ||
+    !licenseAccepted;
+  const asrState = status?.state ?? "unloaded";
+  const asrError = asrState === "error";
+  const asrLoading = ["loading_runtime", "loading_model", "stopping"].includes(asrState);
+
+  const captureError = capture.error ?? captureErrorToAppError(captureStatus?.lastError ?? null);
+  const engineError = engine.error ?? (status?.lastError
+    ? {
+        code: status.lastError.code,
+        message: t("errors.asr_failed"),
+      }
+    : null);
+  const activeError = engineError ?? captureError;
+
+  const overlayVisible = Boolean(store.overlay?.visible);
+
+  async function handleSelectSource(applicationId: string) {
+    if (!applicationId) return;
+    await capture.selectSource(applicationId);
+  }
+
+  function handleSourceListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>(".source-item:not(:disabled)"),
+    );
+    if (items.length === 0) return;
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    let nextIndex = currentIndex;
+    if (event.key === "ArrowDown") nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
+    else if (event.key === "ArrowUp") nextIndex = currentIndex <= 0 ? items.length - 1 : currentIndex - 1;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = items.length - 1;
+    event.preventDefault();
+    items[nextIndex]?.focus();
+  }
+
+  function focusSourceSelector() {
+    setOverlayActionError(null);
+    const focusable = sourcePickerRef.current?.querySelector<HTMLButtonElement>(
+      "button.source-item:not(:disabled), button.source-refresh-action:not(:disabled)",
+    );
+    focusable?.focus();
+    void capture.refreshSources();
+  }
+
+  async function handleToggleOverlay() {
+    if (overlayVisible) {
+      await store.hideOverlay();
+    } else {
+      await store.showOverlay();
+    }
+  }
+
+  async function openSubtitleSettings() {
+    try {
+      await openSettingsSection("subtitles");
+    } catch (cause) {
+      setOverlayActionError(toAppError(cause).message);
+    }
+  }
+
+  async function openModelSettings() {
+    try {
+      await openSettingsSection("models");
+    } catch (cause) {
+      setOverlayActionError(toAppError(cause).message);
+    }
+  }
+
+  async function retryOrOpenDiagnostics() {
+    await engine.refreshStatus();
+    store.setPage("dashboard");
+  }
+
+  let primary: {
+    label: string;
+    disabled: boolean;
+    loading: boolean;
+    run: () => void | Promise<void>;
+  };
+  if (reconnecting) {
+    primary = { label: t("live.simple.reconnecting"), disabled: true, loading: false, run: () => {} };
+  } else if (captureRunning) {
+    primary = {
+      label: t("live.simple.stopListening"),
+      disabled: captureState === "stopping" || capture.busyAction !== null,
+      loading: capture.busyAction === "stop",
+      run: async () => {
+        await capture.stopLive();
+      },
+    };
+  } else if (!selectedValid) {
+    primary = {
+      label: t("live.simple.selectSourceFirst"),
+      disabled: capture.busyAction !== null,
+      loading: false,
+      run: focusSourceSelector,
+    };
+  } else if (modelUnavailable) {
+    primary = {
+      label: t("live.simple.openModelManager"),
+      disabled: false,
+      loading: false,
+      run: openModelSettings,
+    };
+  } else if (asrError) {
+    primary = {
+      label: t("live.simple.retryDiagnostics"),
+      disabled: false,
+      loading: false,
+      run: retryOrOpenDiagnostics,
+    };
+  } else if (asrLoading) {
+    primary = { label: t("live.simple.modelLoading"), disabled: true, loading: false, run: () => {} };
+  } else {
+    primary = {
+      label: t("live.simple.startListening"),
+      disabled: capture.busyAction !== null || capture.busyAction === "start",
+      loading: capture.busyAction === "start",
+      run: async () => {
+        await capture.startLive();
+      },
+    };
+  }
+
+  const liveSession = capture.sessionEvent;
+  const liveSessionPres = liveSession ? sessionStatusPresentation(liveSession.status) : null;
+  const transcriptHasContent =
+    engine.transcript.finals.length > 0 || engine.transcript.partial !== null;
+  const friendlyActiveName = sourceLabel || t("live.transcriptPlaceholderApp");
+
+  return (
+    <div className="live-page live-page--simple">
+      <section className="card live-workflow">
+        <div className="live-workflow__source" ref={sourcePickerRef}>
+          <div className="live-picker-heading">
+            <span className="field__label">{t("live.simple.sourceLabel")}</span>
+            {captureRunning && (
+              <span className="action-hint">{t("live.simple.sourceChangedNotice")}</span>
+            )}
+          </div>
+          <div className="live-source-picker">
+            <div className="source-picker__list-panel">
+              <div className="source-picker__panel-head">
+                <span className="source-picker__panel-title">
+                  {t("live.simple.availableApplications")}
+                </span>
+                {selectableSources.length > 0 && (
+                  <span className="source-picker__count" aria-hidden="true">
+                    {selectableSources.length}
+                  </span>
+                )}
+              </div>
+              {!capture.sources ? (
+                <div className="source-empty source-empty--loading">
+                  <span>{t("live.simple.sourcesLoading")}</span>
+                </div>
+              ) : selectableSources.length === 0 ? (
+                <div className="source-empty">
+                  <span className="source-empty__icon" aria-hidden="true">
+                    <Icon name="wave" size={18} />
+                  </span>
+                  <strong>{t("live.simple.noApplicationsAvailable")}</strong>
+                  <p>{t("live.simple.startPlaybackToDiscover")}</p>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="source-refresh-action"
+                    loading={capture.refreshing}
+                    disabled={captureRunning || capture.busyAction !== null}
+                    onClick={() => void capture.refreshSources()}
+                  >
+                    <Icon name="refresh" size={14} />
+                    {t("live.simple.refresh")}
+                  </Button>
+                </div>
+              ) : (
+                <div
+                  className="source-list"
+                  role="listbox"
+                  aria-label={t("live.simple.availableApplications")}
+                  onKeyDown={handleSourceListKeyDown}
+                >
+                  {selectableSources.map((source) => {
+                    const friendlyName = friendlyApplicationName(source);
+                    const selected = selectedApplicationId === source.applicationId;
+                    return (
+                      <button
+                        key={source.applicationId}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        className={`source-item${selected ? " source-item--selected" : ""}`}
+                        disabled={captureRunning || capture.busyAction !== null}
+                        onClick={() => void handleSelectSource(source.applicationId)}
+                      >
+                        <span className="source-item__icon" aria-hidden="true">
+                          {applicationBadgeText(source)}
+                        </span>
+                        <span className="source-item__name">{friendlyName}</span>
+                        {selected && (
+                          <span className="source-item__check" aria-hidden="true">
+                            <Icon name="check" size={15} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="source-picker__detail-panel">
+              <div className="source-picker__panel-head">
+                <span className="source-picker__panel-title">
+                  {t("live.simple.selectedSource")}
+                </span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="source-refresh-action"
+                  loading={capture.refreshing}
+                  disabled={captureRunning || capture.busyAction !== null}
+                  title={t("live.simple.refreshSources")}
+                  onClick={() => void capture.refreshSources()}
+                >
+                  <Icon name="refresh" size={14} />
+                  {t("live.simple.refresh")}
+                </Button>
+              </div>
+
+              {!capture.sources ? (
+                <p className="action-hint">{t("live.simple.sourcesLoading")}</p>
+              ) : savedSourceUnavailable ? (
+                <div className="source-detail source-detail--unavailable" role="status">
+                  <div className="source-detail__title-row">
+                    <strong className="source-detail__name">
+                      {savedSourceName || t("live.noApplicationSelected")}
+                    </strong>
+                    <StatusPill tone="warn" dot={false}>
+                      {t("live.simple.unavailable")}
+                    </StatusPill>
+                  </div>
+                  <span className="source-detail__status-label">
+                    {t("live.simple.previouslySelectedUnavailable")}
+                  </span>
+                  <p>{t("live.simple.sourceUnavailable")}</p>
+                </div>
+              ) : selectedDisplaySource ? (
+                <div className="source-detail">
+                  <div className="source-detail__title-row">
+                    <strong className="source-detail__name">{selectedDisplayName}</strong>
+                    <StatusPill tone="good" dot={false}>
+                      {t("live.simple.ready")}
+                    </StatusPill>
+                  </div>
+                  <span className="source-detail__status-label">
+                    {t("live.simple.selectedSource")}
+                  </span>
+                </div>
+              ) : (
+                <div className="source-detail source-detail--empty">
+                  <div className="source-detail__title-row">
+                    <strong className="source-detail__name">
+                      {t("live.noApplicationSelected")}
+                    </strong>
+                    <StatusPill tone="muted" dot={false}>
+                      {t("dashboard.v2.noSource")}
+                    </StatusPill>
+                  </div>
+                  <p>{t("live.simple.noSource")}</p>
+                </div>
+              )}
+
+              <div className="source-detail__capture-row">
+                <StatusPill tone={capturePres.tone}>{capturePres.label}</StatusPill>
+                <span className="live-scope-hint">
+                  <Icon name="shield" size={13} />
+                  {t("live.simple.sourceScopeHint")}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="live-workflow__actions">
+          <button
+            type="button"
+            className="live-primary-action"
+            disabled={primary.disabled}
+            onClick={() => void primary.run()}
+          >
+            <Icon name="live" size={18} />
+            <span>{primary.label}</span>
+          </button>
+          <Button
+            variant="secondary"
+            className="live-subtitle-toggle"
+            onClick={() => void handleToggleOverlay()}
+          >
+            <Icon name="monitor" size={17} />
+            {overlayVisible ? t("live.simple.hideSubtitles") : t("live.simple.showSubtitles")}
+          </Button>
+        </div>
+
+        <div className="live-workflow__status">
+          <div className="live-workflow__status-left">
+            <span className="live-source-name">
+              {sourceLabel || t("live.noApplicationSelected")}
+            </span>
+            {liveSessionPres && (
+              <StatusPill tone={liveSessionPres.tone} dot={false}>
+                {liveSessionPres.label}
+              </StatusPill>
+            )}
+          </div>
+          <div className="live-workflow__status-right">
+            <span>
+              {overlayVisible
+                ? t("live.simple.subtitlesVisible")
+                : t("live.simple.subtitlesHidden")}
+            </span>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => void openSubtitleSettings()}
+            >
+              {t("live.simple.openSubtitleSettings")}
+            </button>
+          </div>
+        </div>
+        <p className="action-hint live-subtitle-hint">{t("live.simple.subtitlesHint")}</p>
+        {overlayActionError && (
+          <div className="notice notice--danger compact-notice" role="alert">
+            <Icon name="alert" size={15} />
+            <span>{overlayActionError}</span>
+          </div>
+        )}
+      </section>
+
+      {activeError && (
+        <div className="notice notice--danger live-error" role="alert">
+          <Icon name="alert" size={15} />
+          <div className="live-error__body">
+            <strong>{activeError.code}</strong>
+            <span>{activeError.message}</span>
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              capture.clearError();
+              engine.clearError();
+            }}
+          >
+            {t("common.dismiss")}
+          </Button>
+        </div>
+      )}
+
+      <section className="card live-summary-card">
+        <div className="live-summary-item">
+          <span>{t("live.simple.sourceLabel")}</span>
+          <strong>{sourceLabel || t("live.noApplicationSelected")}</strong>
+        </div>
+        <div className="live-summary-item">
+          <span>{t("live.simple.session")}</span>
+          <strong>
+            {liveSession
+              ? liveSession.title
+              : captureRunning
+                ? t("live.recordingSession")
+                : t("live.simple.noActiveSession")}
+          </strong>
+        </div>
+        <div className="live-summary-item">
+          <span>{t("live.simple.duration")}</span>
+          <strong>{formatDurationMs(captureMetrics?.capturedDurationMs ?? 0)}</strong>
+        </div>
+        <div className="live-summary-item">
+          <span>{t("live.simple.segments")}</span>
+          <strong>{liveSession?.segmentCount ?? engine.transcript.finals.length}</strong>
+        </div>
+      </section>
+
+      <section className="card transcript-card live-transcript-card">
+        <header className="transcript-card__header">
+          <div>
+            <div className="eyebrow">{t("live.simple.transcriptEyebrow")}</div>
+            <h2 className="card__title">{t("live.simple.transcriptTitle")}</h2>
+          </div>
+          <div className="transcript-card__legend">
+            <span className="legend-item">
+              <span className="legend-swatch legend-swatch--partial" />
+              {t("live.provisional")}
+            </span>
+            <span className="legend-item">
+              <span className="legend-swatch legend-swatch--final" />
+              {t("dashboard.confirmed")}
+            </span>
+          </div>
+        </header>
+
+        <div className="transcript-stage">
+          <div className="transcript-stage__glow" aria-hidden="true" />
+          {transcriptHasContent ? (
+            <div className="transcript-stream" ref={streamContainerRef}>
+              {engine.transcript.finals.map((event) => (
+                <article
+                  key={event.segmentId}
+                  className="transcript-segment transcript-segment--final"
+                >
+                  <div className="transcript-segment__meta">
+                    <StatusPill tone="good">{t("dashboard.confirmed")}</StatusPill>
+                    <span>{formatSegmentRange(event.startMs, event.endMs)}</span>
+                  </div>
+                  <p className="transcript-segment__text">{event.text}</p>
+                </article>
+              ))}
+              {engine.transcript.partial && (
+                <article className="transcript-segment transcript-segment--partial">
+                  <div className="transcript-segment__meta">
+                    <StatusPill tone="accent">{t("live.provisional")}</StatusPill>
+                    <span>
+                      {formatSegmentRange(
+                        engine.transcript.partial.startMs,
+                        engine.transcript.partial.endMs,
+                      )}
+                    </span>
+                  </div>
+                  <p className="transcript-segment__text">
+                    {engine.transcript.partial.text}
+                    <span className="transcript-caret" aria-hidden="true" />
+                  </p>
+                </article>
+              )}
+            </div>
+          ) : (
+            <div className="transcript-empty">
+              <div className="transcript-empty__wave" aria-hidden="true">
+                {[22, 42, 66, 38, 78, 54, 30, 62, 44, 26].map((height, index) => (
+                  <span
+                    key={index}
+                    style={{ height: `${height}%`, animationDelay: `${index * 110}ms` }}
+                  />
+                ))}
+              </div>
+              <h3>
+                {captureRunning
+                  ? t("live.simple.listeningIn", { app: friendlyActiveName })
+                  : captureErrorState
+                    ? t("live.simple.stoppedTitle")
+                    : t("live.simple.emptyTitle")}
+              </h3>
+              <p>
+                {captureRunning
+                  ? t("live.overlayContinue")
+                  : captureErrorState
+                    ? t("live.simple.stoppedCopy")
+                    : t("live.simple.emptyCopy")}
+              </p>
+            </div>
+          )}
+          <div className="transcript-stage__footer">
+            <span className="transcript-stage__hint">
+              <Icon name="shield" size={14} />
+              {captureRunning ? t("live.localLoopbackHint") : t("live.localOnlyHint")}
+            </span>
+            <span className="transcript-stage__hint">
+              {captureRunning && captureStatus?.sessionId
+                ? `Session ${shortId(captureStatus.sessionId)}`
+                : t("live.simple.noActiveSession")}
+            </span>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}

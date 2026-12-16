@@ -1,0 +1,32 @@
+{
+  "name": "voxen",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Voxen — Listen locally. Transcribe instantly. Local-first real-time English speech recognition for Windows.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "test:scripts": "node --test scripts/*.test.mjs",
+    "version:check": "node scripts/version-sync.mjs check",
+    "version:set": "node scripts/version-sync.mjs set"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "i18next": "^25.10.10",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-i18next": "^16.6.6"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.0.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.4"
+  }
+}

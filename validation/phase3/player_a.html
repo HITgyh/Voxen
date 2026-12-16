@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Voxen Test Audio A</title></head>
+<body style="background:#111;color:#eee;font-family:sans-serif">
+<h2>Voxen Phase 3 audio test A</h2>
+<audio id="a" autoplay loop src="../../research/benchmark/datasets/librispeech_subset/1089-134691-0001.wav"></audio>
+<p id="s">loading</p>
+<script>
+const a=document.getElementById('a');
+a.addEventListener('play',()=>{document.getElementById('s').textContent='playing'; document.title='PLAYING Voxen Test Audio A';});
+a.play().catch(e=>{document.getElementById('s').textContent='error '+e;});
+</script>
+</body></html>

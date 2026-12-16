@@ -1,0 +1,469 @@
+{
+  "benchmark": "Qwen3-ASR offline (transformers backend)",
+  "environment": {
+    "date_utc": "2026-12-15T11:10:51Z",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.14.6",
+    "processor": "Intel64 Family 6 Model 191 Stepping 2, GenuineIntel",
+    "cpu_count_logical": 16,
+    "ram_total_gib": 31.84,
+    "gpu": "NVIDIA GeForce RTX 4060 Ti, 616.92, 8188, 3788"
+  },
+  "software": {
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "transformers": "4.57.6"
+  },
+  "config": {
+    "model_dir": "research/benchmark/models/qwen3-asr-0.6b",
+    "device": "cuda:0",
+    "dtype": "bfloat16",
+    "language": "English",
+    "max_new_tokens": 512,
+    "manifest": "research/benchmark/datasets/librispeech_subset/manifest.json",
+    "items": 50
+  },
+  "model_load_sec": 1.807,
+  "total_audio_sec": 491.91,
+  "total_processing_sec": 59.15,
+  "rtf": 0.1202,
+  "rtfx": 8.32,
+  "wer": {
+    "wer": 0.02256,
+    "wer_percent": 2.26,
+    "ref_words": 1374,
+    "substitutions": 23,
+    "insertions": 3,
+    "deletions": 5
+  },
+  "per_item_process_sec": {
+    "p50": 0.955,
+    "p90": 2.186,
+    "mean": 1.183,
+    "max": 3.239,
+    "n": 50
+  },
+  "resources": {
+    "peak_process_tree_rss_mb": 2720.8,
+    "peak_gpu_used_mb_total": 3788.0,
+    "samples": 204
+  },
+  "records": [
+    {
+      "id": "6930-75918-0003",
+      "duration": 23.315,
+      "process_sec": 3.0158,
+      "rtf": 0.1294,
+      "text": "From the respect paid her on all sides, she seemed like a queen, and from the adoration with which she was treated by two or three, she appeared an object of worship. The queen mother gave the French the most affectionate reception. France was her native country, and she had suffered too much unhappiness in England for England to have made her forget France.",
+      "ref": "FROM THE RESPECT PAID HER ON ALL SIDES SHE SEEMED LIKE A QUEEN AND FROM THE ADORATION WITH WHICH SHE WAS TREATED BY TWO OR THREE SHE APPEARED AN OBJECT OF WORSHIP THE QUEEN MOTHER GAVE THE FRENCH THE MOST AFFECTIONATE RECEPTION FRANCE WAS HER NATIVE COUNTRY AND SHE HAD SUFFERED TOO MUCH UNHAPPINESS IN ENGLAND FOR ENGLAND TO HAVE MADE HER FORGET FRANCE"
+    },
+    {
+      "id": "6930-76324-0004",
+      "duration": 6.15,
+      "process_sec": 0.8967,
+      "rtf": 0.1458,
+      "text": "But Joyce had not been listening. All at once, she put down her candle on the table and faced her companion.",
+      "ref": "BUT JOYCE HAD NOT BEEN LISTENING ALL AT ONCE SHE PUT DOWN HER CANDLE ON THE TABLE AND FACED HER COMPANION"
+    },
+    {
+      "id": "6930-76324-0026",
+      "duration": 3.085,
+      "process_sec": 0.4198,
+      "rtf": 0.1361,
+      "text": "Isn't he the greatest for getting into odd corners?",
+      "ref": "ISN'T HE THE GREATEST FOR GETTING INTO ODD CORNERS"
+    },
+    {
+      "id": "6930-81414-0002",
+      "duration": 3.305,
+      "process_sec": 0.3173,
+      "rtf": 0.096,
+      "text": "Onward,\" said a distant voice.",
+      "ref": "ONWARD SAID A DISTANT VOICE"
+    },
+    {
+      "id": "1320-122617-0019",
+      "duration": 8.23,
+      "process_sec": 0.9755,
+      "rtf": 0.1185,
+      "text": "Uncas occupied a distant corner in a reclining attitude, being rigidly bound both hands and feet by strong and painful whiths.",
+      "ref": "UNCAS OCCUPIED A DISTANT CORNER IN A RECLINING ATTITUDE BEING RIGIDLY BOUND BOTH HANDS AND FEET BY STRONG AND PAINFUL WITHES"
+    },
+    {
+      "id": "1320-122617-0027",
+      "duration": 5.69,
+      "process_sec": 0.782,
+      "rtf": 0.1374,
+      "text": "As soon as these dispositions were made, the scout turned to David and gave him his parting instructions.",
+      "ref": "AS SOON AS THESE DISPOSITIONS WERE MADE THE SCOUT TURNED TO DAVID AND GAVE HIM HIS PARTING INSTRUCTIONS"
+    },
+    {
+      "id": "1320-122617-0033",
+      "duration": 11.045,
+      "process_sec": 1.4286,
+      "rtf": 0.1293,
+      "text": "If however they take your scalp, as I trust and believe they will not, depend on it. Uncas and I will not forget the deed, but revenge it as becomes true warriors and trusty friends.",
+      "ref": "IF HOWEVER THEY TAKE YOUR SCALP AS I TRUST AND BELIEVE THEY WILL NOT DEPEND ON IT UNCAS AND I WILL NOT FORGET THE DEED BUT REVENGE IT AS BECOMES TRUE WARRIORS AND TRUSTY FRIENDS"
+    },
+    {
+      "id": "1320-122612-0015",
+      "duration": 6.385,
+      "process_sec": 0.9072,
+      "rtf": 0.1421,
+      "text": "The whole party crowded to the spot where Uncas pointed out the impression of a moccasin in the moist alluvion.",
+      "ref": "THE WHOLE PARTY CROWDED TO THE SPOT WHERE UNCAS POINTED OUT THE IMPRESSION OF A MOCCASIN IN THE MOIST ALLUVION"
+    },
+    {
+      "id": "5639-40744-0009",
+      "duration": 2.375,
+      "process_sec": 0.3697,
+      "rtf": 0.1557,
+      "text": "Mother, dear father, do you hear me?",
+      "ref": "MOTHER DEAR FATHER DO YOU HEAR ME"
+    },
+    {
+      "id": "5639-40744-0027",
+      "duration": 23.26,
+      "process_sec": 2.8355,
+      "rtf": 0.1219,
+      "text": "Thus saying and pressing the crucifix to her breast, she fell fainting into the arms of Donna Estefania, who, as a gentlewoman, to whose sex pity is as natural as cruelty, as to man, instantly pressed her lips to those of the fainting girl, shedding over her so many tears that there needed no other sprinkling of water to recover Leocadia from her swoon.",
+      "ref": "THUS SAYING AND PRESSING THE CRUCIFIX TO HER BREAST SHE FELL FAINTING INTO THE ARMS OF DONA ESTAFANIA WHO AS A GENTLEWOMAN TO WHOSE SEX PITY IS AS NATURAL AS CRUELTY IS TO MAN INSTANTLY PRESSED HER LIPS TO THOSE OF THE FAINTING GIRL SHEDDING OVER HER SO MANY TEARS THAT THERE NEEDED NO OTHER SPRINKLING OF WATER TO RECOVER LEOCADIA FROM HER SWOON"
+    },
+    {
+      "id": "5639-40744-0035",
+      "duration": 17.52,
+      "process_sec": 2.1159,
+      "rtf": 0.1208,
+      "text": "She reflected, how near she stood to the crisis, which was to determine whether she was to be blessed or unhappy for ever. And racked by the intensity of her emotions, she suddenly changed color, her head dropped, and she fell forward in a swoon into the arms of the dismayed Estefania.",
+      "ref": "SHE REFLECTED HOW NEAR SHE STOOD TO THE CRISIS WHICH WAS TO DETERMINE WHETHER SHE WAS TO BE BLESSED OR UNHAPPY FOR EVER AND RACKED BY THE INTENSITY OF HER EMOTIONS SHE SUDDENLY CHANGED COLOUR HER HEAD DROPPED AND SHE FELL FORWARD IN A SWOON INTO THE ARMS OF THE DISMAYED ESTAFANIA"
+    },
+    {
+      "id": "260-123440-0006",
+      "duration": 2.715,
+      "process_sec": 0.4214,
+      "rtf": 0.1552,
+      "text": "I wonder if I've been changed in the night.",
+      "ref": "I WONDER IF I'VE BEEN CHANGED IN THE NIGHT"
+    },
+    {
+      "id": "260-123440-0015",
+      "duration": 6.2,
+      "process_sec": 0.8182,
+      "rtf": 0.132,
+      "text": "I wish I hadn't cried so much,\" said Alice as she swam about trying to find her way out.",
+      "ref": "I WISH I HADN'T CRIED SO MUCH SAID ALICE AS SHE SWAM ABOUT TRYING TO FIND HER WAY OUT"
+    },
+    {
+      "id": "260-123440-0017",
+      "duration": 3.07,
+      "process_sec": 0.4074,
+      "rtf": 0.1327,
+      "text": "That will be a queer thing. To be sure.",
+      "ref": "THAT WILL BE A QUEER THING TO BE SURE"
+    },
+    {
+      "id": "260-123288-0005",
+      "duration": 12.55,
+      "process_sec": 1.5369,
+      "rtf": 0.1225,
+      "text": "From time to time, a fleecy tuft of mist, with yet some gleaming light left upon it, drops down upon the dense floor of gray and loses itself in the opaque and impenetrable mass.",
+      "ref": "FROM TIME TO TIME A FLEECY TUFT OF MIST WITH YET SOME GLEAMING LIGHT LEFT UPON IT DROPS DOWN UPON THE DENSE FLOOR OF GREY AND LOSES ITSELF IN THE OPAQUE AND IMPENETRABLE MASS"
+    },
+    {
+      "id": "260-123288-0010",
+      "duration": 9.995,
+      "process_sec": 1.3562,
+      "rtf": 0.1357,
+      "text": "On the mast already, I see the light play of a lament at Saint Elmo's fire. The outstretched sail catches not a breath of wind and hangs like a sheet of lead.",
+      "ref": "ON THE MAST ALREADY I SEE THE LIGHT PLAY OF A LAMBENT SAINT ELMO'S FIRE THE OUTSTRETCHED SAIL CATCHES NOT A BREATH OF WIND AND HANGS LIKE A SHEET OF LEAD"
+    },
+    {
+      "id": "260-123288-0012",
+      "duration": 3.545,
+      "process_sec": 0.4766,
+      "rtf": 0.1344,
+      "text": "That will be the safest. No, no, never.",
+      "ref": "THAT WILL BE SAFEST NO NO NEVER"
+    },
+    {
+      "id": "260-123288-0025",
+      "duration": 13.445,
+      "process_sec": 1.7194,
+      "rtf": 0.1279,
+      "text": "Here it comes. There it glides. Now it is up the ragged stump of the mast. Thence it lightly leaps on the provision bag, descends with a light bound, and just skims the powder magazine. Horrible.",
+      "ref": "HERE IT COMES THERE IT GLIDES NOW IT IS UP THE RAGGED STUMP OF THE MAST THENCE IT LIGHTLY LEAPS ON THE PROVISION BAG DESCENDS WITH A LIGHT BOUND AND JUST SKIMS THE POWDER MAGAZINE HORRIBLE"
+    },
+    {
+      "id": "260-123288-0027",
+      "duration": 6.305,
+      "process_sec": 0.7402,
+      "rtf": 0.1174,
+      "text": "A suffocating smell of nitrogen fills the air. It enters the throat. It fills the lungs.",
+      "ref": "A SUFFOCATING SMELL OF NITROGEN FILLS THE AIR IT ENTERS THE THROAT IT FILLS THE LUNGS"
+    },
+    {
+      "id": "7729-102255-0009",
+      "duration": 18.56,
+      "process_sec": 1.8192,
+      "rtf": 0.098,
+      "text": "All dissent, all non-compliance, all hesitation, all mere silence—even were in their stronghold towns like Leavenworth, branded as abolitionism, declared to be hostility to the public welfare, and punished with proscription, personal violence, expulsion, and frequently death.",
+      "ref": "ALL DISSENT ALL NON COMPLIANCE ALL HESITATION ALL MERE SILENCE EVEN WERE IN THEIR STRONGHOLD TOWNS LIKE LEAVENWORTH BRANDED AS ABOLITIONISM DECLARED TO BE HOSTILITY TO THE PUBLIC WELFARE AND PUNISHED WITH PROSCRIPTION PERSONAL VIOLENCE EXPULSION AND FREQUENTLY DEATH"
+    },
+    {
+      "id": "7729-102255-0018",
+      "duration": 11.35,
+      "process_sec": 1.0999,
+      "rtf": 0.0969,
+      "text": "Little by little, however, the latter became hemmed and bound in the meshes of the various devices and proceedings which the territorial officials evolved from the bogus laws.",
+      "ref": "LITTLE BY LITTLE HOWEVER THE LATTER BECAME HEMMED AND BOUND IN THE MESHES OF THE VARIOUS DEVICES AND PROCEEDINGS WHICH THE TERRITORIAL OFFICIALS EVOLVED FROM THE BOGUS LAWS"
+    },
+    {
+      "id": "7729-102255-0030",
+      "duration": 7.25,
+      "process_sec": 0.8005,
+      "rtf": 0.1104,
+      "text": "He summoned half a dozen citizens to join his posse, who followed, obeyed, and assisted him.",
+      "ref": "HE SUMMONED HALF A DOZEN CITIZENS TO JOIN HIS POSSE WHO FOLLOWED OBEYED AND ASSISTED HIM"
+    },
+    {
+      "id": "7729-102255-0041",
+      "duration": 12.415,
+      "process_sec": 1.2743,
+      "rtf": 0.1026,
+      "text": "The whole proceeding was so childish, the miserable plot so transparent, the outrage so gross, as to bring disgust to the better class of border ruffians who were witnesses and accessories.",
+      "ref": "THE WHOLE PROCEEDING WAS SO CHILDISH THE MISERABLE PLOT SO TRANSPARENT THE OUTRAGE SO GROSS AS TO BRING DISGUST TO THE BETTER CLASS OF BORDER RUFFIANS WHO WERE WITNESSES AND ACCESSORIES"
+    },
+    {
+      "id": "2094-142345-0006",
+      "duration": 13.82,
+      "process_sec": 1.5106,
+      "rtf": 0.1093,
+      "text": "At the edge of this box there lies a great wooden doll, which, so far as mutilation is concerned, bears a strong resemblance to the finest Greek sculpture, and especially in the total loss of its nose.",
+      "ref": "AT THE EDGE OF THIS BOX THERE LIES A GREAT WOODEN DOLL WHICH SO FAR AS MUTILATION IS CONCERNED BEARS A STRONG RESEMBLANCE TO THE FINEST GREEK SCULPTURE AND ESPECIALLY IN THE TOTAL LOSS OF ITS NOSE"
+    },
+    {
+      "id": "2094-142345-0012",
+      "duration": 16.13,
+      "process_sec": 1.5948,
+      "rtf": 0.0989,
+      "text": "The family likeness between her and her niece Dinah Morris, with the contrast between her keenness and Dinah's seraphic gentleness of expression, might have served a painter as an excellent suggestion for Amarta and Mary.",
+      "ref": "THE FAMILY LIKENESS BETWEEN HER AND HER NIECE DINAH MORRIS WITH THE CONTRAST BETWEEN HER KEENNESS AND DINAH'S SERAPHIC GENTLENESS OF EXPRESSION MIGHT HAVE SERVED A PAINTER AS AN EXCELLENT SUGGESTION FOR A MARTHA AND MARY"
+    },
+    {
+      "id": "2094-142345-0028",
+      "duration": 6.84,
+      "process_sec": 0.9343,
+      "rtf": 0.1366,
+      "text": "No, no, no! Toddy'd get her feet wet,\" said Missus Poisner, carrying away her iron.",
+      "ref": "NO NO NO TOTTY UD GET HER FEET WET SAID MISSUS POYSER CARRYING AWAY HER IRON"
+    },
+    {
+      "id": "2094-142345-0034",
+      "duration": 7.99,
+      "process_sec": 1.2275,
+      "rtf": 0.1536,
+      "text": "And there's linen in the house, as I could well spare you, for I got lots of sheeting and tableclothing and toweling as isn't made up.",
+      "ref": "AND THERE'S LINEN IN THE HOUSE AS I COULD WELL SPARE YOU FOR I'VE GOT LOTS O SHEETING AND TABLE CLOTHING AND TOWELLING AS ISN'T MADE UP"
+    },
+    {
+      "id": "2094-142345-0037",
+      "duration": 10.49,
+      "process_sec": 1.2012,
+      "rtf": 0.1145,
+      "text": "We can all be servants of God wherever our lot is cast. But He gives us different sorts of work, according as He fits us for it and calls us to it.",
+      "ref": "WE CAN ALL BE SERVANTS OF GOD WHEREVER OUR LOT IS CAST BUT HE GIVES US DIFFERENT SORTS OF WORK ACCORDING AS HE FITS US FOR IT AND CALLS US TO IT"
+    },
+    {
+      "id": "2094-142345-0047",
+      "duration": 2.21,
+      "process_sec": 0.4111,
+      "rtf": 0.186,
+      "text": "Poisur is not at home, is he?",
+      "ref": "POYSER IS NOT AT HOME IS HE"
+    },
+    {
+      "id": "2094-142345-0057",
+      "duration": 10.08,
+      "process_sec": 1.4636,
+      "rtf": 0.1452,
+      "text": "I know his farm is in better order than any other within ten miles of us, and as for the kitchen, he added, smiling, \"I don't believe there's one in the kingdom to beat it.\"",
+      "ref": "I KNOW HIS FARM IS IN BETTER ORDER THAN ANY OTHER WITHIN TEN MILES OF US AND AS FOR THE KITCHEN HE ADDED SMILING I DON'T BELIEVE THERE'S ONE IN THE KINGDOM TO BEAT IT"
+    },
+    {
+      "id": "3575-170457-0011",
+      "duration": 7.015,
+      "process_sec": 0.8401,
+      "rtf": 0.1198,
+      "text": "But it is not with a view to distinction that you should cultivate this talent, if you consult your own happiness.",
+      "ref": "BUT IT IS NOT WITH A VIEW TO DISTINCTION THAT YOU SHOULD CULTIVATE THIS TALENT IF YOU CONSULT YOUR OWN HAPPINESS"
+    },
+    {
+      "id": "3575-170457-0012",
+      "duration": 5.85,
+      "process_sec": 0.8378,
+      "rtf": 0.1432,
+      "text": "You will say that a woman has no need of such a caution; there can be no peril in it for her.",
+      "ref": "YOU WILL SAY THAT A WOMAN HAS NO NEED OF SUCH A CAUTION THERE CAN BE NO PERIL IN IT FOR HER"
+    },
+    {
+      "id": "3575-170457-0020",
+      "duration": 8.645,
+      "process_sec": 1.1602,
+      "rtf": 0.1342,
+      "text": "I know the first letter I wrote to you was all senseless trash from beginning to end, but I am not altogether the idle dreaming being it would seem to denote.",
+      "ref": "I KNOW THE FIRST LETTER I WROTE TO YOU WAS ALL SENSELESS TRASH FROM BEGINNING TO END BUT I AM NOT ALTOGETHER THE IDLE DREAMING BEING IT WOULD SEEM TO DENOTE"
+    },
+    {
+      "id": "3575-170457-0036",
+      "duration": 28.27,
+      "process_sec": 3.2391,
+      "rtf": 0.1146,
+      "text": "My eyes fill with tears when I contrast the bliss of such a state, brightened by hopes of the future, with the melancholy state I now live in—uncertain that I ever felt true contrition, wondering in thought and deed, longing for holiness which I shall never, never obtain, smitten at times to the heart, with the conviction that ghastly Calvinistic doctrines are true, darkened in short by the very shadows of spiritual death.",
+      "ref": "MY EYES FILL WITH TEARS WHEN I CONTRAST THE BLISS OF SUCH A STATE BRIGHTENED BY HOPES OF THE FUTURE WITH THE MELANCHOLY STATE I NOW LIVE IN UNCERTAIN THAT I EVER FELT TRUE CONTRITION WANDERING IN THOUGHT AND DEED LONGING FOR HOLINESS WHICH I SHALL NEVER NEVER OBTAIN SMITTEN AT TIMES TO THE HEART WITH THE CONVICTION THAT GHASTLY CALVINISTIC DOCTRINES ARE TRUE DARKENED IN SHORT BY THE VERY SHADOWS OF SPIRITUAL DEATH"
+    },
+    {
+      "id": "3575-170457-0046",
+      "duration": 25.64,
+      "process_sec": 2.8475,
+      "rtf": 0.1111,
+      "text": "A good neighbor of the Brontes, a clever, intelligent Yorkshire woman who keeps a druggist shop in Haworth, from her occupation, her experience and excellent sense, holds the position of village doctoress and nurse, and as such has been a friend in many a time of trial and sickness and death, in the household round. Told me a characteristic little incident connected with Tabby's fractured leg.",
+      "ref": "A GOOD NEIGHBOUR OF THE BRONTES A CLEVER INTELLIGENT YORKSHIRE WOMAN WHO KEEPS A DRUGGIST'S SHOP IN HAWORTH AND FROM HER OCCUPATION HER EXPERIENCE AND EXCELLENT SENSE HOLDS THE POSITION OF VILLAGE DOCTRESS AND NURSE AND AS SUCH HAS BEEN A FRIEND IN MANY A TIME OF TRIAL AND SICKNESS AND DEATH IN THE HOUSEHOLDS ROUND TOLD ME A CHARACTERISTIC LITTLE INCIDENT CONNECTED WITH TABBY'S FRACTURED LEG"
+    },
+    {
+      "id": "3575-170457-0050",
+      "duration": 6.405,
+      "process_sec": 0.8659,
+      "rtf": 0.1352,
+      "text": "Tabby had tended them in their childhood; they and none other should tend her in her infirmity and age.",
+      "ref": "TABBY HAD TENDED THEM IN THEIR CHILDHOOD THEY AND NONE OTHER SHOULD TEND HER IN HER INFIRMITY AND AGE"
+    },
+    {
+      "id": "3575-170457-0053",
+      "duration": 11.945,
+      "process_sec": 1.2865,
+      "rtf": 0.1077,
+      "text": "But Anne had begun to suffer just before the holidays, and Charlotte watched over her younger sisters with the jealous vigilance of some wild creature that changes her very nature if danger threatens her young.",
+      "ref": "BUT ANNE HAD BEGUN TO SUFFER JUST BEFORE THE HOLIDAYS AND CHARLOTTE WATCHED OVER HER YOUNGER SISTERS WITH THE JEALOUS VIGILANCE OF SOME WILD CREATURE THAT CHANGES HER VERY NATURE IF DANGER THREATENS HER YOUNG"
+    },
+    {
+      "id": "7127-75947-0021",
+      "duration": 3.995,
+      "process_sec": 0.5896,
+      "rtf": 0.1476,
+      "text": "La Vallière is quite a poetess,\" said Toné Charente.",
+      "ref": "LA VALLIERE IS QUITE A POETESS SAID TONNAY CHARENTE"
+    },
+    {
+      "id": "7127-75947-0036",
+      "duration": 2.44,
+      "process_sec": 0.2123,
+      "rtf": 0.087,
+      "text": "I give my consent.",
+      "ref": "I GIVE MY CONSENT"
+    },
+    {
+      "id": "7127-75946-0014",
+      "duration": 10.175,
+      "process_sec": 1.0753,
+      "rtf": 0.1057,
+      "text": "The queens had taken their seats upon a magnificent dais or platform erected upon the borders of the lake, in a theater of wonderful elegance of construction.",
+      "ref": "THE QUEENS HAD TAKEN THEIR SEATS UPON A MAGNIFICENT DIAS OR PLATFORM ERECTED UPON THE BORDERS OF THE LAKE IN A THEATER OF WONDERFUL ELEGANCE OF CONSTRUCTION"
+    },
+    {
+      "id": "7127-75946-0025",
+      "duration": 3.96,
+      "process_sec": 0.4266,
+      "rtf": 0.1077,
+      "text": "The ballet began. The effect was more than beautiful.",
+      "ref": "THE BALLET BEGAN THE EFFECT WAS MORE THAN BEAUTIFUL"
+    },
+    {
+      "id": "2961-960-0022",
+      "duration": 7.425,
+      "process_sec": 0.8292,
+      "rtf": 0.1117,
+      "text": "Plato had not the command of his materials, which would have enabled him to produce a perfect work of art.",
+      "ref": "PLATO HAD NOT THE COMMAND OF HIS MATERIALS WHICH WOULD HAVE ENABLED HIM TO PRODUCE A PERFECT WORK OF ART"
+    },
+    {
+      "id": "2961-961-0019",
+      "duration": 12.255,
+      "process_sec": 1.513,
+      "rtf": 0.1235,
+      "text": "For at the peril of her own existence, and when the other Helldens had deserted her, she repelled the invader, and of her own accord gave liberty to all the nations within the pillars.",
+      "ref": "FOR AT THE PERIL OF HER OWN EXISTENCE AND WHEN THE OTHER HELLENES HAD DESERTED HER SHE REPELLED THE INVADER AND OF HER OWN ACCORD GAVE LIBERTY TO ALL THE NATIONS WITHIN THE PILLARS"
+    },
+    {
+      "id": "2961-961-0022",
+      "duration": 25.985,
+      "process_sec": 2.8158,
+      "rtf": 0.1084,
+      "text": "Then now let me explain to you the order of our entertainment. First, Timaeus, who is a natural philosopher, will speak of the origin of the world, going down to the creation of men, and then I shall receive the men whom he has created, and some of whom will have been educated by you, and introduce them to you as the lost Athenian citizens of whom the Egyptian records spoke.",
+      "ref": "THEN NOW LET ME EXPLAIN TO YOU THE ORDER OF OUR ENTERTAINMENT FIRST TIMAEUS WHO IS A NATURAL PHILOSOPHER WILL SPEAK OF THE ORIGIN OF THE WORLD GOING DOWN TO THE CREATION OF MAN AND THEN I SHALL RECEIVE THE MEN WHOM HE HAS CREATED AND SOME OF WHOM WILL HAVE BEEN EDUCATED BY YOU AND INTRODUCE THEM TO YOU AS THE LOST ATHENIAN CITIZENS OF WHOM THE EGYPTIAN RECORD SPOKE"
+    },
+    {
+      "id": "8463-287645-0005",
+      "duration": 15.975,
+      "process_sec": 2.0921,
+      "rtf": 0.131,
+      "text": "A few years back, one of their slaves, a coachman, was kept on the coach box one cold night when they were out at a ball. Until he became almost frozen to death. In fact, he did die in the infirmary from the effects of the frost about one week afterwards.",
+      "ref": "A FEW YEARS BACK ONE OF THEIR SLAVES A COACHMAN WAS KEPT ON THE COACH BOX ONE COLD NIGHT WHEN THEY WERE OUT AT A BALL UNTIL HE BECAME ALMOST FROZEN TO DEATH IN FACT HE DID DIE IN THE INFIRMARY FROM THE EFFECTS OF THE FROST ABOUT ONE WEEK AFTERWARDS"
+    },
+    {
+      "id": "8463-294825-0014",
+      "duration": 2.415,
+      "process_sec": 0.2271,
+      "rtf": 0.094,
+      "text": "Fathom six feet.",
+      "ref": "FATHOM SIX FEET"
+    },
+    {
+      "id": "8463-294828-0014",
+      "duration": 5.725,
+      "process_sec": 0.6839,
+      "rtf": 0.1195,
+      "text": "There was good reason to stop and think, even for the world's most emotionless man.",
+      "ref": "THERE WAS GOOD REASON TO STOP AND THINK EVEN FOR THE WORLD'S MOST EMOTIONLESS MAN"
+    },
+    {
+      "id": "8463-294828-0031",
+      "duration": 7.765,
+      "process_sec": 0.9918,
+      "rtf": 0.1277,
+      "text": "One of the sailors led me to the after deck, where I stood in the presence of a smart-looking officer who extended his hand to me.",
+      "ref": "ONE OF THE SAILORS LED ME TO THE AFTERDECK WHERE I STOOD IN THE PRESENCE OF A SMART LOOKING OFFICER WHO EXTENDED HIS HAND TO ME"
+    },
+    {
+      "id": "8463-294828-0036",
+      "duration": 6.985,
+      "process_sec": 0.8705,
+      "rtf": 0.1246,
+      "text": "The wharves of Brooklyn and every part of New York, bordering the East River, were crowded with curiosity seekers.",
+      "ref": "THE WHARVES OF BROOKLYN AND EVERY PART OF NEW YORK BORDERING THE EAST RIVER WERE CROWDED WITH CURIOSITY SEEKERS"
+    },
+    {
+      "id": "8230-279154-0005",
+      "duration": 7.72,
+      "process_sec": 0.8691,
+      "rtf": 0.1126,
+      "text": "All that I am doing is to use its logical tunability as a help in the analysis of what occurs when we remember.",
+      "ref": "ALL THAT I AM DOING IS TO USE ITS LOGICAL TENABILITY AS A HELP IN THE ANALYSIS OF WHAT OCCURS WHEN WE REMEMBER"
+    }
+  ],
+  "wer_simple_normalizer": {
+    "wer": 0.02719,
+    "wer_percent": 2.72,
+    "ref_words": 1361,
+    "substitutions": 29,
+    "insertions": 4,
+    "deletions": 4
+  },
+  "wer_whisper_normalizer": {
+    "wer": 0.02256,
+    "wer_percent": 2.26,
+    "ref_words": 1374,
+    "substitutions": 23,
+    "insertions": 3,
+    "deletions": 5
+  }
+}
