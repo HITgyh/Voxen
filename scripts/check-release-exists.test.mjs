@@ -13,6 +13,13 @@ const scriptPath = path.resolve(
 
 let cachedPowerShell = null;
 
+function normalizeOutput(text) {
+  return text
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function findPowerShell() {
   if (cachedPowerShell) return cachedPowerShell;
   const candidates = process.env.VOXEN_POWERSHELL
@@ -84,9 +91,11 @@ function runWithMockGh({ stdout = "[]", stderr = "", exitCode = 0, repository = 
       { encoding: "utf8" },
     );
     const args = fs.existsSync(argsPath) ? fs.readFileSync(argsPath, "utf8") : "";
+    const rawOutput = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
     return {
       status: result.status,
-      output: `${result.stdout ?? ""}\n${result.stderr ?? ""}`,
+      output: normalizeOutput(rawOutput),
+      rawOutput,
       stdout: result.stdout ?? "",
       stderr: result.stderr ?? "",
       args,

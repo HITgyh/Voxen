@@ -533,3 +533,115 @@ git push origin refs/tags/v0.1.0
 Alternative: keep `v0.1.0` immutable and release a new patch version:
 `npm run version:set -- 0.1.1`, commit, `git push origin master`, then `git tag v0.1.1` and
 `git push origin v0.1.1`.
+
+---
+
+## 15. Follow-up fix — PowerShell 7 test-output formatting failure after the `$IsWindows` rename
+
+### Root cause
+
+After the `$isWindows` → `$isWindowsReleaseEnvironment` rename, the `v0.1.0` Windows Release and
+`master` Windows CI runs both progressed past the release-existence step and failed at the
+**`Release script tests`** step on GitHub's PowerShell 7 (`pwsh`) runner.
+
+The release-detection script itself was executing correctly under PowerShell 7, but two Node
+assertions in `scripts/check-release-exists.test.mjs` failed:
+
+- PowerShell 7 renders `throw` errors with ANSI color escape sequences and wraps long error lines
+  with line breaks / `|` continuation markers in captured stderr.
+- The tests asserted the raw combined output contained the contiguous literal
+  `/Refusing to overwrite/`, which appeared as `Refusing to |` followed by `overwrite` in
+  PowerShell 7 output (and ANSI codes surrounded the text).
+- Windows PowerShell 5.1 locally used a different error rendering, so the same tests passed under
+  PS 5.1 while failing under PS 7.
+
+### Exact changes
+
+1. **`scripts/check-release-exists.ps1`**
+   - Added `Fail-ReleaseCheck` helper that writes the message as plain text to stderr via
+     `[Console]::Error.WriteLine($Message)` and exits with code `1`.
+   - Replaced all `throw` statements with `Fail-ReleaseCheck` so error output is deterministic,
+     plain (no ANSI/line-wrapping/stack formatting differences), and still fails the step.
+   - Detection behavior is preserved: missing release exits `0`; draft/published duplicates exit `1`
+     with state; API failures exit `1` with actual stdout/stderr; malformed/empty JSON exits `1`;
+     case-sensitive exact tag matching and repository-scoped `gh release list --limit 1000 --json
+     tagName,isDraft` unchanged.
+2. **`scripts/check-release-exists.test.mjs`**
+   - Added `normalizeOutput` that strips ANSI escape sequences and collapses whitespace for
+     assertions while keeping `rawOutput` for diagnostics.
+   - Tests execute the actual script under the detected PowerShell runtime (prefers `pwsh`, falls
+     back to Windows PowerShell) with mocked `gh`; no real GitHub API calls.
+   - All existing regression cases (A–E, stdout/stderr preservation, malformed/empty JSON, AST
+     variable-collision check, direct execution) remain.
+3. **`.github/workflows/release.yml`**
+   - Made runtime staging and release verification invocation explicit and shell-independent:
+     - `pwsh -NoProfile -File scripts/stage-nemo-runtime.ps1`
+     - `pwsh -NoProfile -File scripts/verify-release.ps1 -Tag "$env:GITHUB_REF_NAME"`
+   - No other release-safety behavior was changed.
+4. **`docs/GITHUB_RELEASE_SETUP_REPORT.md`** — this follow-up section added.
+
+### Test results
+
+| Check | Result |
+|---|---|
+| `npm run test:scripts` under Windows PowerShell **5.1.26100.10248** | **16 passed, 0 failed** |
+| `VOXEN_POWERSHELL=<portable pwsh> npm run test:scripts` under PowerShell **7.7.1** | **16 passed, 0 failed** |
+| Direct `scripts/check-release-exists.ps1` under PowerShell 7.7.1 with mocked `gh` on `PATH` | Exit `0`; output `No existing GitHub Release found for tag 'v0.1.0' in repository 'owner/Voxen' (checked 0 release(s)). Continuing.`; mock args `release list --repo owner/Voxen --limit 1000 --json tagName,isDraft` |
+| `scripts/stage-nemo-runtime.ps1` under PowerShell 7.7.1 | Pass; archive hash verified; 20 DLLs staged |
+| `scripts/verify-release.ps1 -Tag v0.1.0` under PowerShell 7.7.1 | Pass; installer/runtime/checksum verification passed |
+| `scripts/check.ps1` | `All Voxen quality checks passed.` (`cargo test`: **153 passed, 0 failed, 13 ignored**) |
+| Workflow YAML parse | Both workflows valid |
+| AST collision audit across all `scripts/*.ps1` | 0 parse errors; 0 read-only automatic variable collisions |
+| Real GitHub Actions rerun | **Pending** until user pushes this fix commit and updates/retries `v0.1.0` |
+
+### Remaining limitations
+
+- Portable PowerShell 7.7.1 was used for local reproduction; GitHub's hosted runner PowerShell
+  version may differ slightly in error rendering (the script now emits plain messages and tests
+  normalize output, so this is mitigated).
+- The actual GitHub-hosted workflow has not yet been observed after this fix.
+- Prior limitations remain: unsigned installer/SmartScreen, clean-Windows-VM validation pending,
+  project LICENSE selection pending, CUDA/VC++ redistribution legal review recommended,
+  hardware-dependent tests ignored on hosted CI, and release-list `--limit 1000` window.
+
+### Commands required to retry the `v0.1.0` release
+
+After this fix, the local `master` history is:
+
+- `4ef78f1` — Initial commit
+- `ed227d0` — Release existence check fix
+- `30e6765` — PowerShell `$IsWindows` variable rename
+- New fix commit on `master` (message: `Fix release check output on PowerShell 7`; use
+  `git rev-parse HEAD` / `<NEW_FIX_COMMIT_SHA>` below)
+
+No push, tag deletion/recreation, or release publication was performed by this task. Push `master`
+and point `v0.1.0` at the new fix commit so GitHub Actions runs the updated workflow and tests:
+
+```bash
+# 1. Verify local state and get the new fix commit hash
+git status
+git log --oneline -5
+git rev-parse HEAD
+
+# 2. Push the fix commit to master
+git push origin master
+
+# 3. Move v0.1.0 to the new fix commit (no GitHub Release exists yet)
+git tag -f v0.1.0 <NEW_FIX_COMMIT_SHA>
+git push --force origin refs/tags/v0.1.0
+
+# 4. Watch the workflow run
+gh run list --workflow release.yml --limit 3
+```
+
+If the forced tag update does not produce a fresh Actions run, delete and re-push the tag from the
+user side:
+
+```bash
+git push origin :refs/tags/v0.1.0
+git push origin refs/tags/v0.1.0
+```
+
+Alternatively, keep `v0.1.0` immutable and publish a new patch version:
+`npm run version:set -- 0.1.1`, commit, `git push origin master`, then `git tag v0.1.1` and
+`git push origin v0.1.1`.

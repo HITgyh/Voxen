@@ -95,13 +95,13 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
 
       - name: Stage verified NeMo-Speech.cpp runtime for installer bundling
-        run: ./scripts/stage-nemo-runtime.ps1
+        run: pwsh -NoProfile -File scripts/stage-nemo-runtime.ps1
 
       - name: Build Windows x64 NSIS installer
         run: npm run tauri build -- --bundles nsis
 
       - name: Verify installer, runtime contents and SHA-256 checksums
-        run: ./scripts/verify-release.ps1 -Tag "${{ github.ref_name }}"
+        run: pwsh -NoProfile -File scripts/verify-release.ps1 -Tag "$env:GITHUB_REF_NAME"
 
       - name: Create draft GitHub Release for the tag
         env:

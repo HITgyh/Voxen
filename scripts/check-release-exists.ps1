@@ -21,14 +21,20 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+function Fail-ReleaseCheck {
+    param([string]$Message)
+    [Console]::Error.WriteLine($Message)
+    exit 1
+}
+
 if ([string]::IsNullOrWhiteSpace($Repository)) {
-    throw "Repository is required (for example owner/Voxen)."
+    Fail-ReleaseCheck "Repository is required (for example owner/Voxen)."
 }
 if ([string]::IsNullOrWhiteSpace($Tag)) {
-    throw "Tag is required (for example v0.1.0)."
+    Fail-ReleaseCheck "Tag is required (for example v0.1.0)."
 }
 if ([string]::IsNullOrWhiteSpace($GhCommand)) {
-    throw "GhCommand is required."
+    Fail-ReleaseCheck "GhCommand is required."
 }
 
 # Run the GitHub CLI as a child process and capture stdout, stderr and exit
@@ -86,7 +92,7 @@ $ghProcess = New-Object System.Diagnostics.Process
 $ghProcess.StartInfo = $processStartInfo
 try {
     if (-not $ghProcess.Start()) {
-        throw "process did not start"
+        Fail-ReleaseCheck "process did not start"
     }
     $stdoutReadTask = $ghProcess.StandardOutput.ReadToEndAsync()
     $stderrReadTask = $ghProcess.StandardError.ReadToEndAsync()
@@ -96,7 +102,7 @@ try {
     $exitCode = $ghProcess.ExitCode
 } catch {
     $launchError = $_.Exception.Message
-    throw "Failed to run GitHub CLI while checking releases for repository '$Repository' (command: $GhCommand release list). Actual error: $launchError"
+    Fail-ReleaseCheck "Failed to run GitHub CLI while checking releases for repository '$Repository' (command: $GhCommand release list). Actual error: $launchError"
 } finally {
     $ghProcess.Dispose()
 }
@@ -115,7 +121,7 @@ if ($null -eq $exitCode -or $exitCode -ne 0) {
         $details += "stderr: $stderrTrimmed"
     }
     $detailText = if ($details.Count -gt 0) { $details -join "`n" } else { "no command output" }
-    throw "GitHub API request failed while checking releases for repository '$Repository' and tag '$Tag' (gh release list exit code $exitCode). Actual error: $detailText"
+    Fail-ReleaseCheck "GitHub API request failed while checking releases for repository '$Repository' and tag '$Tag' (gh release list exit code $exitCode). Actual error: $detailText"
 }
 
 if (-not [string]::IsNullOrWhiteSpace($stderrTrimmed)) {
@@ -123,14 +129,14 @@ if (-not [string]::IsNullOrWhiteSpace($stderrTrimmed)) {
 }
 
 if ([string]::IsNullOrWhiteSpace($stdoutTrimmed)) {
-    throw "GitHub API request returned empty output while checking releases for repository '$Repository' (gh release list exit code 0). Refusing to treat an empty response as an absent release."
+    Fail-ReleaseCheck "GitHub API request returned empty output while checking releases for repository '$Repository' (gh release list exit code 0). Refusing to treat an empty response as an absent release."
 }
 
 try {
     $parsedReleaseJson = ConvertFrom-Json -InputObject $stdoutTrimmed -ErrorAction Stop
 } catch {
     $parseError = $_.Exception.Message
-    throw "Failed to parse GitHub Releases JSON for repository '$Repository' and tag '$Tag': $parseError. Actual output: $stdoutTrimmed"
+    Fail-ReleaseCheck "Failed to parse GitHub Releases JSON for repository '$Repository' and tag '$Tag': $parseError. Actual output: $stdoutTrimmed"
 }
 
 # `gh ... --json` returns a JSON array; normalize single/empty results safely.
@@ -151,7 +157,7 @@ foreach ($release in $existingReleases) {
 
 if ($null -ne $matchingRelease) {
     $existingReleaseState = if ($matchingRelease.isDraft -eq $true) { "draft" } else { "published" }
-    throw "A GitHub Release already exists for tag '$Tag' in repository '$Repository' (state: $existingReleaseState). Refusing to overwrite, modify, or upload duplicate assets; delete the existing release manually before retrying."
+    Fail-ReleaseCheck "A GitHub Release already exists for tag '$Tag' in repository '$Repository' (state: $existingReleaseState). Refusing to overwrite, modify, or upload duplicate assets; delete the existing release manually before retrying."
 }
 
 Write-Host "No existing GitHub Release found for tag '$Tag' in repository '$Repository' (checked $($existingReleases.Count) release(s)). Continuing."
