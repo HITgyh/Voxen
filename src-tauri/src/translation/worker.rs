@@ -1768,10 +1768,20 @@ mod tests {
         assert!(!en_corrupt.available);
         assert_eq!(en_corrupt.corrupt_models, vec!["opus-mt-en-zh"]);
         assert!(en_corrupt.missing_models.is_empty());
-        assert!(en_corrupt
-            .last_error
-            .as_ref()
-            .is_some_and(|e| e.code == "translation_models_corrupt"));
+        // Source-only CI has no staged DLLs. Runtime errors take precedence
+        // without suppressing the model corruption reported above.
+        let runtime = native::locate_runtime(&harness.paths);
+        let runtime_available = runtime.found && runtime.missing_dlls.is_empty();
+        assert_eq!(en_corrupt.runtime_available, runtime_available);
+        let expected_error = if runtime_available {
+            "translation_models_corrupt"
+        } else {
+            "translation_runtime_unavailable"
+        };
+        assert_eq!(
+            en_corrupt.last_error.as_ref().map(|e| e.code.as_str()),
+            Some(expected_error)
+        );
     }
 
     #[test]
