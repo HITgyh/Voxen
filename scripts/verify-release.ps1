@@ -16,7 +16,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$Tag,
     [string]$RepoRoot = "",
-    [string]$OutputDir = ""
+    [string]$OutputDir = "",
+    [switch]$OnlineOpenMP
 )
 
 $ErrorActionPreference = "Stop"
@@ -100,7 +101,7 @@ $translationRuntimeDir = Join-Path $resourcesRoot "translation"
 foreach ($file in @(
     "voxen_translation_bridge.dll",
     "ctranslate2.dll",
-    "libiomp5md.dll",
+    $(if ($OnlineOpenMP) { "Install-OpenMP.ps1" } else { "libiomp5md.dll" }),
     "CTRANSLATE2_LICENSE.txt",
     "SENTENCEPIECE_LICENSE.txt",
     "INTEL_OPENMP_NOTICE.txt",
@@ -119,6 +120,11 @@ $expectedTranslationHashes = @{
     "voxen_translation_bridge.dll" = (Get-Content -Raw (Join-Path $RepoRoot "src-tauri/target/translation-bridge.sha256")).Trim()
     "ctranslate2.dll" = "14b6670714bd7969e6d2f310ee46a2b3901b77e317e1d75d62870401a00823df"
     "libiomp5md.dll" = "982233366b0afcda1e0f55a0b134097e35b779613f54ddb69e685e6cd06b755f"
+}
+if ($OnlineOpenMP) {
+    $expectedTranslationHashes.Remove("libiomp5md.dll")
+    $expectedTranslationHashes["Install-OpenMP.ps1"] = (Get-FileHash "$PSScriptRoot/windows-installer/Install-OpenMP.ps1").Hash
+    if (Get-ChildItem $resourcesRoot -Recurse -File -Filter libiomp5md.dll) { throw "Unexpected Intel DLL" }
 }
 foreach ($name in $expectedTranslationHashes.Keys) {
     $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $translationRuntimeDir $name)).Hash.ToLowerInvariant()
@@ -151,7 +157,7 @@ foreach ($relative in @(
     "onnxruntime\onnxruntime.dll",
     "translation\voxen_translation_bridge.dll",
     "translation\ctranslate2.dll",
-    "translation\libiomp5md.dll",
+    $(if ($OnlineOpenMP) { "translation\Install-OpenMP.ps1" } else { "translation\libiomp5md.dll" }),
     "translation\CTRANSLATE2_LICENSE.txt",
     "translation\SENTENCEPIECE_LICENSE.txt",
     "translation\INTEL_OPENMP_NOTICE.txt",
@@ -200,13 +206,16 @@ if ($installerMachine -ne 0x014C) {
 $nsiPath = Join-Path $RepoRoot "src-tauri\target\release\nsis\x64\installer.nsi"
 Assert-FileExists $nsiPath "generated NSIS script"
 $nsiContent = Get-Content -LiteralPath $nsiPath -Raw
+if ($OnlineOpenMP -and ($nsiContent -match '(?im)^\s*File\s+.*libiomp5md\.dll' -or $nsiContent -notmatch 'optional-openmp\.nsh')) {
+    throw "Wrong NSIS runtime packaging"
+}
 foreach ($requiredNsiEntry in @(
     "voxen.exe",
     "vad\silero_vad.onnx",
     "onnxruntime\onnxruntime.dll",
     "translation\voxen_translation_bridge.dll",
     "translation\ctranslate2.dll",
-    "translation\libiomp5md.dll",
+    $(if ($OnlineOpenMP) { "translation\Install-OpenMP.ps1" } else { "translation\libiomp5md.dll" }),
     "translation\CTRANSLATE2_LICENSE.txt",
     "translation\SENTENCEPIECE_LICENSE.txt",
     "translation\INTEL_OPENMP_NOTICE.txt",

@@ -1,0 +1,5 @@
+Intel(R) OpenMP Runtime 2025.3.0 is not bundled with this installer.
+Source: https://pypi.org/project/intel-openmp/2025.3.0/
+Copyright (C) 1997-2025, Intel Corporation. All rights reserved.
+When selected, setup retrieves the official package, presents the Intel
+license and saves it alongside the runtime as IntelOpenMP-License.txt.
