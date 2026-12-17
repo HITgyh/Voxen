@@ -1,3 +1,4 @@
+import { translationProblem } from "../../services/translation";
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Button } from "../../components/Button";
@@ -167,7 +168,7 @@ export function SettingsPage() {
     try {
       const saved = await store.saveSettings(draft);
       setDraft(saved);
-      setNotice({ tone: "good", message: i18n.t("settings.saved") });
+      setNotice({ tone: "good", message: i18n.t(draft.translationEnabled && !saved.translationEnabled ? "translation.paused" : "settings.saved") });
     } catch (cause) {
       const error: AppError = toAppError(cause);
       setNotice({ tone: "danger", message: `${error.message}` });
@@ -495,12 +496,7 @@ export function SettingsPage() {
                   {route.supported && !route.passthrough && !available && (
                     <>
                       <p className="model-summary__notes">
-                        {missingModels.length > 0
-                          ? t("translation.missingModels", {
-                              models: missingModels.join(", "),
-                            })
-                          : (translationStatus?.lastError?.message ??
-                            t("translation.unavailableHint"))}
+                        {translationStatus ? translationProblem(translationStatus, t) : t("translation.unavailableHint")}
                       </p>
                       {missingModels.length > 0 && (
                         <div className="inline-actions">

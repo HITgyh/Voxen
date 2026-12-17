@@ -6,6 +6,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   acceptsTranslation,
+  appendFinal,
+  translationProblem,
   isTranslationToggleDisabled,
   normalizeTranslationDisplayMode,
   segmentDisplayTexts,
@@ -172,7 +174,7 @@ test("translation locale keys are complete and do not advertise Korean translati
 
 test("partial translations replace by revision and stop at final", () => {
   const partial = { segmentId: "a", text: "hello" };
-  const state = { partial, translations: {} };
+  const state = { partial, finals: [], translations: {} };
   const first = { ...completed("你好"), segmentId: "a", originalText: "hello", revisionId: 1, isFinal: false };
   assert.ok(acceptsTranslation(state, first));
   state.translations.a = first;
@@ -184,6 +186,7 @@ test("partial translations replace by revision and stop at final", () => {
   assert.deepEqual(segmentDisplayTexts(partial.text, next, true, "translation", false).lines, ["你好世界"]);
   assert.equal(acceptsTranslation(state, first), false);
   const final = { ...next, isFinal: true };
+  state.finals.push(partial);
   assert.ok(acceptsTranslation(state, final));
   state.translations.a = final;
   assert.equal(acceptsTranslation(state, next), false);
@@ -202,4 +205,38 @@ test("short captions retain the newest bilingual pair without clipping", () => {
   assert.deepEqual(captionLayout([2, 2], 120, smaller).rows, [[2, 2]]);
   assert.deepEqual(captionLayout([2, 2], 200, { ...smaller, maxLines: 6 }).rows, [[2, 2], [1, 1]]);
   assert.deepEqual(captionLayout([1, 2], 135, settings).rows, [[1], [1, 1]]);
+});
+
+test("8 simulated hours of one final per second keep the overlay bounded", () => {
+  let state = { finals: [], translations: {} };
+  for (let i = 0; i < 8 * 3600; i++) {
+    const event = {segmentId: String(i), segmentIndex: i, isFinal: true};
+    state = appendFinal(state, event, 64);
+    state.translations[event.segmentId] = event;
+  }
+  assert.equal(state.finals.length, 64);
+  assert.equal(Object.keys(state.translations).length, 64);
+  assert.equal(acceptsTranslation(state, {segmentId: "0", isFinal: true}), false);
+});
+test("runtime, missing and corrupt model warnings remain distinct", () => {
+  assert.equal(translationProblem({runtimeAvailable:false, missingModels:["a"],corruptModels:["b"]}, key=>key),
+    "translation.runtimeMissing translation.corruptModels translation.missingModels");
+});
+
+test("all release tags use the verified online OpenMP installer", () => {
+  const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/release.yml"), "utf8");
+  assert.doesNotMatch(workflow, /v0\.3\.0|485957600|installer-v030/);
+  const steps = ["GITHUB_SHA", "stage-translation-runtime.ps1", "scripts/check.ps1",
+    "stage-nemo-runtime.ps1", "windows-installer/build.ps1", "Test installation",
+    "Create draft", "Draft hash mismatch", "--draft=false", "Verify public downloads"];
+  let position = -1;
+  for (const step of steps) {
+    const next = workflow.indexOf(step, position + 1);
+    assert.ok(next > position, step);
+    position = next;
+  }
+  const build = fs.readFileSync(path.join(ROOT, "scripts/windows-installer/build.ps1"), "utf8");
+  assert.match(build, /libiomp5md\.dll/);
+  assert.match(build, /-OnlineOpenMP/);
+  assert.match(build, /finally/);
 });

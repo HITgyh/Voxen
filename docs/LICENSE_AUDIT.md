@@ -169,15 +169,15 @@ inside the Tauri executable/resources; development dependencies and `node_module
 - Microsoft Learn — [Latest supported Visual C++ Redistributable downloads](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170)
 - Microsoft Learn — [Redistribute Visual C++ files](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files?view=msvc-170)
 
-## v0.3.0 source-only distribution
+## v0.3.0 and later Windows packages
 
 The publisher confirmed applicable Visual Studio licensing and compliance with
 [Microsoft redistribution conditions](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files).
-This release distributes no Microsoft runtime. The prior table records the earlier audit.
+The installer includes the app-local MSVC files from the NeMo distribution. The prior table records the earlier audit.
 
 The Windows [Intel OpenMP 2025.3.0 package](https://pypi.org/project/intel-openmp/2025.3.0/)
 contains the same libiomp5md.dll SHA-256 as the pinned CTranslate2 wheel.
 Its August 2024 Developer Tools EULA sections 1.I, 2.1.D and 7.3 require checking
 the applicable redistributable list and binding downstream restrictions and liability
 terms. No approved agreement or matching redistributable list has been supplied.
-Attribution alone does not establish clearance. Resolve these before publishing binaries.
+Attribution alone does not establish clearance. Keep Intel OpenMP out of release assets. Interactive setup retrieves it from the upstream package and requests user acceptance.

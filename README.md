@@ -33,7 +33,7 @@ Translation model weights are downloaded separately from Model Manager, except t
 installed models under `%LOCALAPPDATA%\VoxenTranslationModels` are verified and reused. Original
 transcript text is always preserved.
 
-> **Current status:** v0.3.0 (source only, Windows x64). Windows
+> **Current status:** v0.3.1 development (Windows x64). Windows
 > 11 x64 is the supported target and the only platform verified on hardware. macOS is **not
 > supported**. See [Hardware requirements](#hardware-requirements),
 > [docs/HARDWARE_VALIDATION_REPORT.md](docs/HARDWARE_VALIDATION_REPORT.md) (Phase 9) and
@@ -62,7 +62,7 @@ validation (documented below).
   waits for translation. Partial translations update in place at roughly 300 ms intervals. Only finals are saved. Chinese passthrough needs no model; Korean
   translation is unavailable. Enable it on Live Transcript or in Settings → Translation; display
   modes are Original, Bilingual (default when enabled), and Translation. See
-  [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
+  [docs/releases/v0.3.1.md](docs/releases/v0.3.0.md).
 - **Application-specific audio capture** — Windows WASAPI Process Loopback captures only the
   selected application and its child processes. Voxen **never** falls back to system-wide audio,
   microphone, virtual audio devices, or another application.
@@ -75,8 +75,7 @@ validation (documented below).
 - **Local library** — SQLite WAL persistence (schema v5; additive `translated_text` column keyed
   to the existing segment id, plus session recognition language and model metadata), FTS5
   full-text search, session rename/description/tags, segment display-text editing preserving
-  original ASR text, and TXT/SRT/WebVTT/JSON export (additive translated text only when
-  translation is enabled; Unicode-safe).
+  original ASR text, and TXT/SRT/WebVTT/JSON export (original, bilingual or translation, independent of the live toggle. Missing translations keep the source cue).
 - **Minimal floating subtitles** — transparent, always-on-top, resizable overlay with only a small
   hide button, top drag strip, native resize grip, and selectable text. Appearance/behavior options
   live in Settings → Subtitles.
@@ -171,8 +170,7 @@ loopback, and transcription. Values marked *Estimated* are guidance, not validat
 - **Bundled in the installer:** NeMo-Speech.cpp v0.3.1 Windows x64 CUDA runtime DLLs (including
   redistributable CUDA 13 cuBLAS/cuBLASLt and Microsoft-signed MSVC runtime DLLs from the official
   upstream archive), Silero VAD v5 ONNX model, ONNX Runtime 1.28.2 DLL, native translation runtime
-  (`voxen_translation_bridge.dll`, CTranslate2 4.9.3 `ctranslate2.dll`, Intel OpenMP
-  `libiomp5md.dll`; no CUDA translation DLLs), and upstream license/notice files. No model weights
+  (`voxen_translation_bridge.dll`, CTranslate2 4.9.3 `ctranslate2.dll`; Intel OpenMP is retrieved separately during setup), and upstream license/notice files. No model weights
   are bundled.
 - **Downloaded after first launch (user-initiated, per model):** Nemotron Streaming EN 0.6B Q8_0
   GGUF (~667 MiB) for English, and/or Nemotron 3.5 ASR Streaming 0.6B Q8_0 GGUF (~707 MiB) for
@@ -193,9 +191,11 @@ loopback, and transcription. Values marked *Estimated* are guidance, not validat
 Download Voxen **only** from the official repository Releases page:
 **https://github.com/HITgyh/Voxen/releases**
 
-> **v0.3.0 is source only.** No Windows installer is attached. For a local build, clone
-> the v0.3.0 tag to include the tracked ONNX Runtime DLL omitted from source archives.
-> Run `pwsh -NoProfile -File scripts/stage-translation-runtime.ps1` with MSVC x64 tools.
+> [Windows installer and SHA256SUMS](https://github.com/HITgyh/Voxen/releases/tag/v0.3.0).
+> For translation select **Yes** during interactive setup. Setup downloads Intel OpenMP from PyPI,
+> verifies SHA-256 and displays the Intel license. Accept it to install the runtime. Silent setup
+> skips this step. Rerun setup if skipped or offline. Download models in Model Manager.
+> For local builds clone the repository to obtain ONNX Runtime and follow [the release guide](docs/RELEASE_GUIDE.md).
 
 1. Download the Windows installer for the desired version (for example
    `Voxen_0.1.1_x64-setup.exe`) and `SHA256SUMS.txt`.
@@ -231,7 +231,7 @@ Download Voxen **only** from the official repository Releases page:
   NeMo/CUDA runtime and licenses, native translation CPU runtime and notices, no GGUF/model
   weights; SHA256SUMS generated).
 - Bundled runtime includes NeMo/CUDA DLLs, licenses/CUDA EULA, Silero VAD, ONNX Runtime, and the CPU
-  translation runtime (bridge, CTranslate2 4.9.3, Intel OpenMP; no CUDA translation DLLs); no
+  translation runtime (bridge and CTranslate2 4.9.3; no CUDA translation DLLs); no
   GGUF/OPUS-MT model weights.
 
 ## First-run setup
@@ -315,7 +315,7 @@ Download Voxen **only** from the official repository Releases page:
    final text only; raw ASR text/word timestamps preserved).
 9. Optional translation display can be switched between Original, Bilingual and Translation in
    Live Transcript (when enabled) or Settings → Translation; the choice applies to the Live
-   Transcript, floating subtitles, and additive export fields. Translation never blocks or delays
+   Transcript and floating subtitles. History exports have their own language selection. Translation never blocks or delays
    speech recognition.
 
 ## Audio capture explanation
@@ -465,8 +465,7 @@ CUDA, real-time paced (English → Nemotron EN 0.6B; the other seven → Nemotro
 - **Translation toggle disabled / translation missing:** Translation → open the model entry linked
   in the prompt (Model Manager) and download/verify its required OPUS-MT model(s); they are
   Apache-2.0 and never bundled. Korean translation is not available; Chinese passthrough needs no
-  model. If the translation runtime is reported missing, ensure the installer includes
-  `resources/translation/` (`scripts/stage-translation-runtime.ps1` in development builds).
+  model. For a missing translation runtime, rerun interactive setup, select Yes and review the Intel license.
 - **Cannot change recognition language while listening:** stop transcription first. The active
   session keeps its language and model; the new selection applies to the next session.
 - **No applications listed:** start playback in the target app; Windows audio session must be

@@ -64,11 +64,12 @@ powershell -ExecutionPolicy Bypass -File scripts/check.ps1
 # 2. Stage the official verified NeMo-Speech.cpp runtime into src-tauri/resources/nemo-speech
 pwsh -NoProfile -File scripts/stage-nemo-runtime.ps1
 
-# 3. Build Windows x64 NSIS installer
-npm run tauri build -- --bundles nsis
+# 3. Build the native translation bridge with MSVC x64.
+pwsh -NoProfile -File scripts/stage-translation-runtime.ps1
 
-# 4. Verify resources, architecture, metadata, installer contents, generate checksums
-pwsh -NoProfile -File scripts/verify-release.ps1 -Tag v0.1.0
+# 4. Build and verify locally without publishing. Use a fresh output directory.
+$tag = "v" + (Get-Content package.json -Raw | ConvertFrom-Json).version
+pwsh -NoProfile -File scripts/windows-installer/build.ps1 -Tag $tag -OutputDir "src-tauri/target/local-$tag"
 ```
 
 Expected outputs:
@@ -117,21 +118,18 @@ Pushing the tag triggers `.github/workflows/release.yml`.
 6. Runs `scripts/stage-nemo-runtime.ps1` to download the official v0.3.1 Windows x64 CUDA archive,
    verify SHA-256 `bb10ec6d...84279`, and copy required DLLs + license/notice/CUDA EULA files into
    `src-tauri/resources/nemo-speech`.
-7. Builds the NSIS installer (`npm run tauri build -- --bundles nsis`).
-8. Runs `scripts/verify-release.ps1 -Tag <tag>`:
+7. Builds the x64 installer via `scripts/windows-installer/build.ps1`. The online OpenMP hook replaces the development DLL for packaging.
+8. Runs `scripts/verify-release.ps1 -OnlineOpenMP -Tag <tag>`:
    - required NeMo/CUDA/VAD/ONNX resources and licenses exist,
    - no `.gguf`/model weights are staged or referenced by the NSIS script,
    - `voxen.exe` is x64 PE and its version metadata matches the release,
    - installer exists at the deterministic expected name, is marked x64, and generated NSIS script
      contains the required runtime files/licenses,
    - copies installer to `release-assets/` and writes/verifies `SHA256SUMS.txt`.
-9. Creates a **draft** GitHub Release with GitHub-generated release notes (`--generate-notes`,
-   `--verify-tag`, `--prerelease` for prerelease tags).
-10. Uploads `Voxen_<version>_x64-setup.exe` and `SHA256SUMS.txt` to the draft and verifies the
-    uploaded asset list.
-11. Publishes the draft only after verification succeeds (`gh release edit --draft=false`).
-12. On any failure, writes a failure summary to the Actions summary and attempts to delete an
-    unpublished draft release for the tag; published releases are never overwritten.
+9. Installs silently into a new runner directory, checks installed files and tests the Intel download in verification-only mode. Verify interactive consent, cancellation, offline retry, upgrade, uninstall, WebView2 and MSVC on a clean Windows system separately.
+10. Creates a draft using docs/releases/<tag>.md when present or generated notes otherwise. Uploads the installer and checksums and verifies their names and hashes.
+11. Checks the remote tag again before publishing. Failed drafts are retained for inspection.
+12. Downloads both public files again and compares their hashes to the local outputs.
 
 ## 6. Expected release assets
 
@@ -169,8 +167,7 @@ Pushing the tag triggers `.github/workflows/release.yml`.
   workflow. The staging script re-verifies the archive digest on every run.
 - **Installer missing/architecture/version/verification fails:** fix build/config and rerun; no
   release is published because publication is the final step after all verification.
-- **Draft upload fails:** workflow failure cleanup attempts to delete the draft; if any draft
-  remains, delete it manually in GitHub Releases before retrying.
+- **Draft upload fails:** inspect the unpublished draft and logs before retrying.
 - **Release already exists:** the workflow fails clearly. For a published release, do not delete or
   overwrite it casually—publish a new patch/pre-release version. For an unpublished draft, delete
   it manually before rerunning.

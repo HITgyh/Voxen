@@ -11,6 +11,7 @@ import {
   copyToClipboard,
   deleteSession,
   exportSession,
+  type TranslationDisplayMode,
   removeSessionTag,
   setSegmentEditedText,
   toAppError,
@@ -82,6 +83,11 @@ export function TranscriptViewer({
   const [activeMatch, setActiveMatch] = useState(0);
   const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{id: string; mode: TranslationDisplayMode} | null>(null);
+  const hasTranslation = segments.some((line) => line.translatedText?.trim());
+  const content = !hasTranslation ? "original" : selection?.id === session.id ? selection.mode : "bilingual";
+  const contentLabel = content === "original" ? t("translation.modeOriginal")
+    : content === "translation" ? t("translation.modeTranslation") : t("translation.modeBilingual");
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
   const [exportNotice, setExportNotice] = useState<{
     tone: "good" | "danger";
@@ -209,7 +215,7 @@ export function TranscriptViewer({
     setExporting(format);
     setExportNotice(null);
     try {
-      const receipt = await exportSession(session.id, format, true, true, showOriginal);
+      const receipt = await exportSession(session.id, format, true, true, showOriginal, content);
       if (!receipt) {
         setExportNotice({ tone: "good", message: t("transcriptViewer.exportCancelled") });
         return;
@@ -218,9 +224,7 @@ export function TranscriptViewer({
         tone: "good",
         message: t("transcriptViewer.exportDone", {
           format: format.toUpperCase(),
-          version: showOriginal
-            ? t("transcriptViewer.exportVersionOriginal")
-            : t("transcriptViewer.exportVersionDisplay"),
+          version: contentLabel,
           bytes: receipt.bytesWritten.toLocaleString(),
           path: receipt.path,
         }),
@@ -385,6 +389,16 @@ export function TranscriptViewer({
               </Button>
             </div>
             <div className="viewer-export" aria-label={t("transcriptViewer.exportAria")}>
+              <select
+                aria-label={t("transcriptViewer.exportVersion")}
+                value={content}
+                disabled={!hasTranslation || exporting !== null}
+                onChange={(e) => setSelection({id: session.id, mode: e.target.value as TranslationDisplayMode})}
+              >
+                <option value="original">{t("translation.modeOriginal")}</option>
+                <option value="bilingual">{t("translation.modeBilingual")}</option>
+                <option value="translation">{t("translation.modeTranslation")}</option>
+              </select>
               {(["txt", "srt", "vtt", "json"] as ExportFormat[]).map((format) => (
                 <Button
                   key={format}
@@ -398,7 +412,7 @@ export function TranscriptViewer({
                 </Button>
               ))}
             </div>
-            <span className="viewer-version-hint">{t("transcriptViewer.exportVersion")}<strong>{showOriginal ? t("transcriptViewer.exportOriginal") : t("transcriptViewer.exportDisplay")}</strong>
+            <span className="viewer-version-hint">{t("transcriptViewer.exportVersion")}<strong>{content === "translation" ? t("transcriptViewer.translationFallback") : showOriginal ? t("transcriptViewer.exportOriginal") : t("transcriptViewer.exportDisplay")}</strong>
             </span>
             <Button
               variant="danger"

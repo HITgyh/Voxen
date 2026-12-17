@@ -4,6 +4,7 @@
 //! SQLite connection (WAL). Capture/audio/ASR threads only enqueue final
 //! transcript events over a bounded channel and never perform database I/O.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
@@ -97,6 +98,7 @@ enum PersistCommand {
     Recover {
         reply: Sender<Result<Vec<SessionSummary>, AppError>>,
     },
+    Flush(Sender<Result<(), AppError>>),
     Shutdown,
 }
 
@@ -106,6 +108,7 @@ pub struct SessionManager {
     sink: SharedEventSink,
     snapshot: Arc<RwLock<Option<SessionEvent>>>,
     active_id: Mutex<Option<String>>,
+    write_failed: Arc<AtomicBool>,
 }
 
 impl SessionManager {
@@ -115,9 +118,11 @@ impl SessionManager {
         let snapshot = Arc::new(RwLock::new(None));
         let worker_sink = Arc::clone(&sink);
         let worker_snapshot = Arc::clone(&snapshot);
+        let write_failed = Arc::new(AtomicBool::new(false));
+        let failed = write_failed.clone();
         let worker = thread::Builder::new()
             .name("voxen-persistence".to_string())
-            .spawn(move || run_worker(db, rx, worker_sink, worker_snapshot))
+            .spawn(move || run_worker(db, rx, worker_sink, worker_snapshot, failed))
             .map_err(|error| AppError::io("Failed to spawn persistence worker", error))?;
 
         let (reply_tx, reply_rx) = mpsc::channel();
@@ -152,6 +157,7 @@ impl SessionManager {
             sink,
             snapshot,
             active_id: Mutex::new(None),
+            write_failed,
         })
     }
 
@@ -238,6 +244,7 @@ impl SessionManager {
         match result {
             Ok(()) => {}
             Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {
+                self.write_failed.store(true, Ordering::Release);
                 eprintln!(
                     "[voxen] translation persistence queue unavailable; translated text for segment {segment_id} was not saved"
                 );
@@ -246,6 +253,7 @@ impl SessionManager {
     }
 
     fn record_queue_error(&self, session_id: &str, message: &str) {
+        self.write_failed.store(true, Ordering::Release);
         let event = {
             let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
             match guard.as_mut() {
@@ -329,6 +337,42 @@ impl SessionManager {
         }
     }
 
+    pub(crate) fn mark_unsaved(&self) {
+        self.write_failed.store(true, Ordering::Release);
+    }
+
+    pub fn flush(&self) -> Result<(), AppError> {
+        let (reply, ack) = mpsc::channel();
+        let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut marker = PersistCommand::Flush(reply);
+        let timeout = || {
+            AppError::new(
+                "persistence_timeout",
+                "Pending writes could not be confirmed. Retry exit.",
+            )
+        };
+        loop {
+            match tx.try_send(marker) {
+                Ok(()) => break,
+                Err(TrySendError::Full(pending)) if std::time::Instant::now() < deadline => {
+                    marker = pending;
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => return Err(timeout()),
+            }
+        }
+        ack.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .map_err(|_| timeout())??;
+        if self.write_failed.swap(false, Ordering::AcqRel) {
+            return Err(AppError::new(
+                "exit_save_failed",
+                "Some segments could not be saved.",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn get_active_session(&self) -> Option<SessionEvent> {
         let guard = self.snapshot.read().unwrap_or_else(|e| e.into_inner());
         guard
@@ -364,6 +408,7 @@ fn run_worker(
     rx: Receiver<PersistCommand>,
     sink: SharedEventSink,
     snapshot: Arc<RwLock<Option<SessionEvent>>>,
+    failed: Arc<AtomicBool>,
 ) {
     while let Ok(command) = rx.recv() {
         match command {
@@ -398,7 +443,10 @@ fn run_worker(
                     publish_event(&sink, &snapshot, &session_event);
                 }
                 Ok(None) => {}
-                Err(error) => publish_error(&sink, &snapshot, &event.session_id, &error),
+                Err(error) => {
+                    failed.store(true, Ordering::Release);
+                    publish_error(&sink, &snapshot, &event.session_id, &error)
+                }
             },
             PersistCommand::TranslationResult {
                 session_id,
@@ -408,6 +456,7 @@ fn run_worker(
                 if let Err(error) =
                     db.update_segment_translation(&session_id, &segment_id, &translated_text)
                 {
+                    failed.store(true, Ordering::Release);
                     eprintln!("[voxen] failed to persist translated segment {segment_id}: {error}");
                 }
             }
@@ -435,6 +484,9 @@ fn run_worker(
                     }
                 }
                 let _ = reply.send(result);
+            }
+            PersistCommand::Flush(reply) => {
+                let _ = reply.send(Ok(()));
             }
             PersistCommand::Shutdown => {
                 // Graceful Voxen shutdown: active recordings become interrupted,
@@ -873,6 +925,48 @@ mod tests {
     }
 
     #[test]
+    fn exit_flush_keeps_last_translations_after_database_reopen() {
+        let dir = tempdir().unwrap();
+        let paths = test_paths(&dir);
+        paths.ensure_directories().unwrap();
+        let sink: SharedEventSink = Arc::new(RecordingEventSink::new());
+        {
+            let sessions = Arc::new(SessionManager::new(&paths, sink.clone()).unwrap());
+            let translator = crate::translation::TranslationManager::new(
+                paths.clone(),
+                sink,
+                Some(sessions.clone()),
+                true,
+                "zh-CN",
+            );
+            sessions.create_session(record("exit")).unwrap();
+            sessions.mark_recording("exit").unwrap();
+            for i in 0..5 {
+                let mut event = final_event("exit", &format!("s{i}"), i, &format!("原文{i}"));
+                event.recognition_language = Some("zh-CN".into());
+                sessions.on_transcript_event(&event);
+                translator.submit(&event);
+            }
+            sessions
+                .finalize_session("exit", SessionStatus::Completed, 20_000)
+                .unwrap();
+            translator.flush(Duration::from_secs(3)).unwrap();
+            sessions.flush().unwrap();
+            sessions.mark_unsaved();
+            assert_eq!(sessions.flush().unwrap_err().code, "exit_save_failed");
+            sessions.flush().unwrap();
+            translator.shutdown();
+        }
+        let db = Database::open(&paths.database_file).unwrap();
+        let detail = db.get_session_detail("exit").unwrap();
+        assert_eq!(detail.segments.len(), 5);
+        let last = detail.segments.last().unwrap();
+        assert_eq!(last.text, "原文4");
+        assert_eq!(last.translated_text.as_deref(), Some("原文4"));
+        assert_eq!((last.start_ms, last.end_ms), (4200, 4900));
+    }
+
+    #[test]
     fn translated_segment_is_persisted_by_id_without_replacing_original_text() {
         let dir = tempdir().expect("tempdir");
         let paths = test_paths(&dir);
@@ -892,6 +986,7 @@ mod tests {
             "The model runs locally.",
         ));
         manager.on_translated_segment("tx-session", "seg-tx-1", "模型在本地运行。");
+        manager.flush().unwrap();
         // Unknown segment ids are ignored without affecting persistence.
         manager.on_translated_segment("tx-session", "missing-seg", "忽略");
         manager.on_translated_segment("not-active", "seg-tx-1", "错误会话");
@@ -911,7 +1006,7 @@ mod tests {
         // A duplicate translation result is safe and keeps original text intact.
         manager.on_translated_segment("tx-session", "seg-tx-1", "模型在本地运行。");
         manager.on_translated_segment("tx-session", "seg-tx-1", "");
-        thread::sleep(Duration::from_millis(50));
+        manager.flush().unwrap();
         let after = db.get_session_detail("tx-session").expect("detail after");
         assert_eq!(
             after.segments[0].translated_text.as_deref(),

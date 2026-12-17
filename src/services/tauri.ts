@@ -766,11 +766,13 @@ export const exportSession = (
   includeMetadata = true,
   includeTimestamps = true,
   useOriginal = false,
+  content: TranslationDisplayMode = "original",
 ) =>
   invoke<ExportReceipt | null>("export_session", {
     sessionId,
     format,
     includeMetadata,
+    content,
     includeTimestamps,
     useOriginal,
   });

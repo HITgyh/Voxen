@@ -7,7 +7,7 @@ ONNX Runtime DLL are bundled as resources for local voice activity detection. Re
 also bundle the NeMo-Speech.cpp v0.3.1 Windows x64 CUDA runtime DLLs (including redistributable
 CUDA/cuBLAS and MSVC runtime DLLs included in the official upstream archive) together with the
 upstream license/notice files and NVIDIA CUDA EULA, plus the CPU-only native translation runtime
-(CTranslate2/SentencePiece/Intel OpenMP). Large model weights remain outside the installer. The
+(CTranslate2/SentencePiece). Large model weights remain outside the installer. The
 NeMo-Speech.cpp and translation runtimes are staged from SHA-256-verified pinned artifacts and are
 not committed to Git.
 
@@ -77,7 +77,7 @@ application source license has not yet been selected (see README).
   included in the upstream NeMo-Speech.cpp archive are bundled unmodified for runtime loading.
 - **Optional local translation runtime** (Phase T2): bundled under
   `resources/translation/` as `voxen_translation_bridge.dll` (Voxen C ABI bridge),
-  `ctranslate2.dll` (**CTranslate2 4.9.3**, MIT), `libiomp5md.dll` (**Intel(R) OpenMP Runtime**,
+  `ctranslate2.dll` (**CTranslate2 4.9.3**, MIT), plus separately downloaded `libiomp5md.dll` (**Intel(R) OpenMP Runtime**,
   Intel oneAPI runtime terms; attribution in `INTEL_OPENMP_NOTICE.txt`), and statically linked
   **SentencePiece 0.1.99** (Apache-2.0). License/notice texts are included in
   `CTRANSLATE2_LICENSE.txt`, `SENTENCEPIECE_LICENSE.txt`, `INTEL_OPENMP_NOTICE.txt`, and

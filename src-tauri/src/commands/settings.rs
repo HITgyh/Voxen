@@ -42,27 +42,25 @@ pub fn save_settings(
             "Stop transcription before changing the recognition language. The current session keeps its language and model; the new selection will apply to the next session.",
         ));
     }
-    settings.window = current.window;
+    settings.window = current.window.clone();
     settings.startup.start_with_windows = current.startup.start_with_windows;
 
     // Translation can only be enabled after the required model files for the
     // selected recognition language are verified and initialized. Chinese
     // passthrough requires no model; Korean has no translation route.
-    if settings.translation_enabled {
-        state
-            .translation
-            .validate_route_ready(&settings.recognition_language)?;
-        state
-            .translation
-            .prepare_route(&settings.recognition_language)?;
-    }
+    let route_changed = update_translation_setting(&current, &mut settings, |language| {
+        state.translation.validate_route_ready(language)?;
+        state.translation.prepare_route(language)
+    })?;
 
     let previous_language = current.language.clone();
     let saved = state.modify_settings(move |current| *current = settings)?;
     state.refresh_vocabulary_runtime();
-    state
-        .translation
-        .configure(saved.translation_enabled, &saved.recognition_language);
+    if route_changed {
+        state
+            .translation
+            .configure(saved.translation_enabled, &saved.recognition_language);
+    }
     crate::overlay::notify_settings_changed(&app, &saved);
     app.apply_interface_language(&previous_language, &saved);
     let _ = app.emit("app-settings", &saved);
@@ -101,6 +99,24 @@ pub fn reset_settings(app: AppHandle, state: State<'_, AppState>) -> Result<AppS
         }
     }
     Ok(saved)
+}
+
+fn update_translation_setting(
+    current: &AppSettings,
+    next: &mut AppSettings,
+    prepare: impl FnOnce(&str) -> Result<(), AppError>,
+) -> Result<bool, AppError> {
+    let changed = current.recognition_language != next.recognition_language;
+    if next.translation_enabled && (changed || !current.translation_enabled) {
+        if let Err(error) = prepare(&next.recognition_language) {
+            if !changed {
+                return Err(error);
+            }
+            // ASR language selection remains usable without a translation route.
+            next.translation_enabled = false;
+        }
+    }
+    Ok(changed || current.translation_enabled != next.translation_enabled)
 }
 
 /// True when the persisted audio source selection or mode differs.
@@ -170,6 +186,34 @@ impl EmitWindowSettings for AppHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translation_preparation_only_runs_on_enable_or_language_change() {
+        let current = AppSettings {
+            translation_enabled: true,
+            ..Default::default()
+        };
+        let mut next = current.clone();
+        next.subtitle.font_size = 24;
+        assert!(
+            !update_translation_setting(&current, &mut next, |_| panic!("unrelated save")).unwrap()
+        );
+        next.recognition_language = "ko".into();
+        assert!(
+            update_translation_setting(&current, &mut next, |_| Err(AppError::internal(
+                "unsupported"
+            )))
+            .unwrap()
+        );
+        assert!(!next.translation_enabled);
+        let mut enable = current.clone();
+        assert!(
+            update_translation_setting(&AppSettings::default(), &mut enable, |_| Err(
+                AppError::internal("missing")
+            ))
+            .is_err()
+        );
+    }
 
     #[test]
     fn audio_source_selection_change_detection_covers_source_mode_and_device() {

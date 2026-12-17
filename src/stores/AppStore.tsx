@@ -269,9 +269,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setInterfaceLanguage(saved.language);
     const status = await getBackendStatus();
     setBackendStatus(status);
-    setTranslationStatus(await getTranslationStatus());
+    if (saved.recognitionLanguage !== settings?.recognitionLanguage || saved.translationEnabled !== settings?.translationEnabled) {
+      await refreshTranslationStatus();
+    }
     return saved;
-  }, []);
+  }, [settings?.recognitionLanguage, settings?.translationEnabled, refreshTranslationStatus]);
 
   const resetSettings = useCallback(async () => {
     const defaults = await resetSettingsCommand();

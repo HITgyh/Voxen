@@ -274,22 +274,21 @@ pub struct ExitRequestedPayload {
 pub fn request_exit(app: &AppHandle) {
     let active = app
         .try_state::<AppState>()
-        .map(|state| state.capture.is_active() || state.sessions.get_active_session().is_some())
+        .map(|state| {
+            state.capture.is_active()
+                || state.sessions.get_active_session().is_some()
+                || state.asr.is_busy()
+        })
         .unwrap_or(false);
-    if active {
-        // Make sure the confirmation dialog is visible even when the main
-        // window was hidden to the tray.
-        let _ = crate::actions::show_main_window(app);
-        let _ = app.emit_to(
-            MAIN_LABEL,
-            "exit-requested",
-            ExitRequestedPayload {
-                active_session: true,
-            },
-        );
-    } else {
-        app.exit(0);
-    }
+    // Even after capture stops there can be outstanding final translations.
+    let _ = crate::actions::show_main_window(app);
+    let _ = app.emit_to(
+        MAIN_LABEL,
+        "exit-requested",
+        ExitRequestedPayload {
+            active_session: active,
+        },
+    );
 }
 
 /// Called after settings are persisted from the main window or overlay

@@ -134,20 +134,24 @@ pub async fn export_session(
     state: State<'_, AppState>,
     session_id: String,
     format: ExportFormat,
+    content: Option<crate::settings::TranslationDisplayMode>,
     include_metadata: Option<bool>,
     include_timestamps: Option<bool>,
     use_original: Option<bool>,
 ) -> Result<Option<ExportReceipt>, AppError> {
     let use_original = use_original.unwrap_or(false);
     let correction = correction_enabled(&state) && !use_original;
-    let detail = {
+    let mut detail = {
         let db = state.storage.lock().unwrap_or_else(|e| e.into_inner());
         db.get_session_detail_with_options(&session_id, correction, use_original)?
     };
     let options = ExportOptions {
         include_metadata: include_metadata.unwrap_or(true),
         include_timestamps: include_timestamps.unwrap_or(true),
-        include_translation: state.settings_snapshot().translation_enabled,
+        include_translation: export::select_export_content(
+            &mut detail,
+            content.unwrap_or(crate::settings::TranslationDisplayMode::Original),
+        ),
     };
     let default_name = export::suggested_filename(&detail, format);
     let filter_name = format.dialog_filter();

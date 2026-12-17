@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import packageJson from "../../package.json";
 import { listen } from "@tauri-apps/api/event";
 import { Button } from "../components/Button";
@@ -39,6 +39,7 @@ export function AppShell() {
   const store = useAppStore();
   const [exitRequested, setExitRequested] = useState<ExitRequestedPayload | null>(null);
   const [exitError, setExitError] = useState<string | null>(null);
+  const exitInProgress = useRef(false);
   const [exiting, setExiting] = useState(false);
   const [notice, setNotice] = useState<AppNotice | null>(null);
 
@@ -56,9 +57,10 @@ export function AppShell() {
         }
       });
       const stopExit = await listen<ExitRequestedPayload>("exit-requested", (message) => {
-        if (disposed) return;
+        if (disposed || exitInProgress.current) return;
         setExitError(null);
         setExitRequested(message.payload);
+        if (!message.payload.activeSession) void handleConfirmExit(false);
       });
       const stopNotice = await listen<AppNotice>("app-notice", (message) => {
         if (disposed) return;
@@ -96,13 +98,19 @@ export function AppShell() {
     }
   }
 
-  async function handleConfirmExit() {
+  async function handleConfirmExit(stopSession = true) {
+    if (exitInProgress.current) return;
+    exitInProgress.current = true;
     setExiting(true);
     setExitError(null);
     try {
-      await exitApplication(true);
+      await exitApplication(stopSession);
     } catch (cause) {
-      setExitError(toAppError(cause).message);
+      const error = toAppError(cause);
+      setExitError(error.code === "translation_flush_timeout"
+        ? t("dialogs.exit.translationTimeout")
+        : error.code === "exit_save_failed" ? t("dialogs.exit.saveFailed") : error.message);
+      exitInProgress.current = false;
       setExiting(false);
     }
   }
@@ -248,9 +256,9 @@ export function AppShell() {
           >
             <div className="eyebrow">{t("dialogs.exit.eyebrow")}</div>
             <div className="app-exit-dialog__title" id="exit-dialog-title">
-              {t("dialogs.exit.activeTitle")}
+              {exiting ? t("dialogs.exit.saving") : exitError ? t("dialogs.exit.pending") : t("dialogs.exit.activeTitle")}
             </div>
-            <p className="app-exit-dialog__copy">{t("dialogs.exit.activeCopy")}</p>
+            {!exiting && !exitError && <p className="app-exit-dialog__copy">{t("dialogs.exit.activeCopy")}</p>}
             {exitError && (
               <div className="notice notice--danger compact-notice" role="alert">
                 <Icon name="alert" size={15} />

@@ -132,13 +132,41 @@ export function acceptsTranslation(
   state: {
     translations: Record<string, TranslationEvent>;
     partial: { segmentId: string; text: string } | null;
+    finals: { segmentId: string }[];
   },
   event: TranslationEvent,
 ): boolean {
   const previous = state.translations[event.segmentId];
   if (previous?.isFinal) return false;
-  if (event.isFinal) return true;
+  if (event.isFinal) return state.finals.some((line) => line.segmentId === event.segmentId);
   return state.partial?.segmentId === event.segmentId &&
     state.partial.text.trim() === event.originalText.trim() &&
     (!previous || event.revisionId > previous.revisionId);
+}
+
+// Live views keep a recent window. Full transcripts remain in History.
+export function appendFinal<T extends { segmentId: string; segmentIndex: number }>(
+  state: { finals: T[]; translations: Record<string, TranslationEvent> },
+  event: T,
+  limit: number,
+) {
+  const finals = [...state.finals, event];
+  if (finals.length > 1 && finals[finals.length - 2].segmentIndex > event.segmentIndex) {
+    finals.sort((a, b) => a.segmentIndex - b.segmentIndex);
+  }
+  if (finals.length <= limit) return { finals, translations: state.translations };
+  const translations = { ...state.translations };
+  for (const old of finals.splice(0, finals.length - limit)) delete translations[old.segmentId];
+  return { finals, translations };
+}
+
+export function translationProblem(status: Pick<import("./tauri").TranslationStatus,
+  "runtimeAvailable" | "corruptModels" | "missingModels" | "lastError">,
+  t: (key: string, vars?: { models: string }) => string,
+) {
+  const messages: string[] = [];
+  if (!status.runtimeAvailable) messages.push(t("translation.runtimeMissing"));
+  if (status.corruptModels.length) messages.push(t("translation.corruptModels", {models: status.corruptModels.join(", ")}));
+  if (status.missingModels.length) messages.push(t("translation.missingModels", {models: status.missingModels.join(", ")}));
+  return messages.join(" ") || status.lastError?.message || t("translation.unavailableHint");
 }

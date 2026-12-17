@@ -30,6 +30,7 @@ import {
   isTranslationToggleDisabled,
   normalizeTranslationDisplayMode,
   translationRouteForLanguage,
+  translationProblem,
 } from "../../services/translation";
 import {
   openSettingsSection,
@@ -127,7 +128,7 @@ export function LivePage() {
     if (container) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [engine.transcript.partial?.revision, engine.transcript.finals.length, engine.transcript.translations]);
+  }, [engine.transcript.partial?.revision, engine.transcript.finals, engine.transcript.translations]);
 
   useEffect(() => {
     if (capture.error) return;
@@ -210,7 +211,9 @@ export function LivePage() {
     }
     setLanguageError(null);
     try {
-      await store.saveSettings({ ...settings, recognitionLanguage: next });
+      const saved = await store.saveSettings({ ...settings, recognitionLanguage: next });
+      if (settings.translationEnabled && !saved.translationEnabled) setTranslationError(t("translation.paused"));
+      else setTranslationError(null);
     } catch (cause) {
       setLanguageError(toAppError(cause).message);
     }
@@ -611,12 +614,7 @@ export function LivePage() {
             <div className="notice notice--soft compact-notice" role="status">
               <Icon name="alert" size={15} />
               <span>
-                {missingTranslationModels.length > 0
-                  ? t("translation.missingModels", {
-                      models: missingTranslationModels.join(", "),
-                    })
-                  : (translationStatus.lastError?.message ??
-                    t("translation.unavailableHint"))}
+                {translationProblem(translationStatus, t)}
               </span>
               {missingTranslationModels.map((modelId) => (
                 <button
@@ -779,6 +777,7 @@ export function LivePage() {
           <div className="transcript-stage__glow" aria-hidden="true" />
           {transcriptHasContent ? (
             <div className="transcript-stream" ref={streamContainerRef}>
+              {engine.transcript.finals[0]?.segmentIndex > 0 && <p>{t("translation.recentOnly")}</p>}
               {engine.transcript.finals.map((event) => {
                 const translationEvent = engine.transcript.translations[event.segmentId];
                 const displayed = segmentDisplayTexts(

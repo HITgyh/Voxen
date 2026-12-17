@@ -1,4 +1,4 @@
-import { acceptsTranslation } from "../services/translation";
+import { acceptsTranslation, appendFinal } from "../services/translation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -118,12 +118,10 @@ export function useAsrEngine({
             if (base.finals.some((item) => item.segmentId === incoming.segmentId)) {
               return base;
             }
-            const finals = [...base.finals, incoming].sort(
-              (a, b) => a.segmentIndex - b.segmentIndex,
-            );
+            const windowed = appendFinal(base, incoming, 256);
             const partial =
               base.partial?.segmentId === incoming.segmentId ? null : base.partial;
-            return { ...base, finals, partial };
+            return { ...base, ...windowed, partial };
           }
 
           // Confirmed segments are never replaced by provisional events.

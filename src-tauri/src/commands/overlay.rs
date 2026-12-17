@@ -124,7 +124,8 @@ pub async fn exit_application(
     let capture = state.capture.clone();
     let sessions = state.sessions.clone();
     let translation = state.translation.clone();
-    let active = capture.is_active() || sessions.get_active_session().is_some();
+    let asr = state.asr.clone();
+    let active = capture.is_active() || sessions.get_active_session().is_some() || asr.is_busy();
     if active && !stop_session {
         return Err(AppError::new(
             "session_active",
@@ -135,7 +136,21 @@ pub async fn exit_application(
         let capture_for_stop = capture;
         let stopped = tauri::async_runtime::spawn_blocking(move || {
             capture_for_stop.stop();
-            capture_for_stop.wait_until_idle(Duration::from_secs(10))
+            if !capture_for_stop.wait_until_idle(Duration::from_secs(10)) {
+                return false;
+            }
+            // A WAV transcription can also run without a capture session.
+            if asr.is_busy() {
+                asr.stop_transcription();
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                while asr.is_busy() {
+                    if std::time::Instant::now() >= deadline {
+                        return false;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+            true
         })
         .await
         .map_err(|error| AppError::internal(format!("Exit stop task failed: {error}")))?;
@@ -146,8 +161,16 @@ pub async fn exit_application(
             ));
         }
     }
-    // Release loaded native translation models before process exit.
-    translation.shutdown();
+    tauri::async_runtime::spawn_blocking(move || {
+        let translated = translation.flush(Duration::from_secs(10));
+        // Always flush the original transcript, including on translation timeout.
+        sessions.flush()?;
+        translated?;
+        translation.shutdown();
+        Ok::<(), AppError>(())
+    })
+    .await
+    .map_err(|e| AppError::internal(format!("Exit flush failed: {e}")))??;
     app.exit(0);
     Ok(())
 }

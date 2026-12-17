@@ -43,6 +43,8 @@ profile location.
 
 ## Network operations
 
+- Interactive setup can download Intel OpenMP from files.pythonhosted.org after user selection. Setup verifies both the package and DLL hashes and requests license acceptance. Silent installations skip this download.
+
 - **Model downloads:** When the user accepts a required model license and starts a download in
   Model Manager, Voxen fetches the model from configured public URLs (ModelScope mirror / Hugging
   Face for ASR models; pinned Voxen translation-model package URLs for optional OPUS-MT models)

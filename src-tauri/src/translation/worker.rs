@@ -123,6 +123,7 @@ impl PartialSlot {
 type LiveSlot = Arc<Mutex<Option<PartialSlot>>>;
 
 enum WorkerMessage {
+    Flush(Sender<()>),
     Job(TranslationJob),
     Preload { language: String },
 }
@@ -234,7 +235,7 @@ pub struct TranslationManager {
     enabled: Arc<AtomicBool>,
     route_language: Arc<RwLock<String>>,
     live: LiveSlot,
-    seen_segments: Mutex<HashSet<(String, String)>>,
+    final_indices: Mutex<std::collections::VecDeque<(String, u32)>>,
     loaded_models: Arc<Mutex<HashSet<String>>>,
     ready_cache: Mutex<HashMap<String, ReadyCacheEntry>>,
     sink: SharedEventSink,
@@ -323,7 +324,7 @@ impl TranslationManager {
             enabled,
             route_language,
             live,
-            seen_segments: Mutex::new(HashSet::new()),
+            final_indices: Mutex::default(),
             loaded_models,
             ready_cache: Mutex::new(HashMap::new()),
             sink,
@@ -363,7 +364,7 @@ impl TranslationManager {
         if !self.is_enabled() && !event.is_final {
             return;
         }
-        let key = (event.session_id.clone(), event.segment_id.clone());
+
         let language = event.recognition_language.clone().unwrap_or_else(|| {
             self.route_language
                 .read()
@@ -380,11 +381,25 @@ impl TranslationManager {
             source_language: language,
         };
         {
-            let mut seen = self.seen_segments.lock().unwrap_or_else(|e| e.into_inner());
+            let mut indices = self.final_indices.lock().unwrap_or_else(|e| e.into_inner());
             let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
+            // TranscriptSession assigns monotonically increasing indices. Retain
+            // one watermark per recent session, including while disabled.
+            let last = indices.iter_mut().find(|(id, _)| id == &event.session_id);
+            if last
+                .as_ref()
+                .is_some_and(|(_, index)| *index >= event.segment_index)
+            {
+                return;
+            }
             if event.is_final {
-                if !seen.insert(key) {
-                    return;
+                if let Some((_, index)) = last {
+                    *index = event.segment_index;
+                } else {
+                    if indices.len() >= 32 {
+                        indices.pop_front();
+                    }
+                    indices.push_back((event.session_id.clone(), event.segment_index));
                 }
                 if live.as_ref().is_some_and(|slot| slot.matches(&job)) {
                     live.take();
@@ -393,7 +408,7 @@ impl TranslationManager {
                     return;
                 }
             } else {
-                if !self.is_enabled() || seen.contains(&key) || job.text.trim().is_empty() {
+                if !self.is_enabled() || job.text.trim().is_empty() {
                     return;
                 }
                 if let Some(slot) = live.as_mut().filter(|slot| slot.matches(&job)) {
@@ -434,7 +449,7 @@ impl TranslationManager {
                     Some(&error),
                     0,
                 );
-                self.emit_event(&event, false);
+                self.emit_failure(&event);
             }
             Err(TrySendError::Disconnected(_)) => {
                 let error = AppError::new(
@@ -450,18 +465,16 @@ impl TranslationManager {
                     Some(&error),
                     0,
                 );
-                self.emit_event(&event, false);
+                self.emit_failure(&event);
             }
         }
     }
 
-    fn emit_event(&self, event: &TranslationEvent, persist: bool) {
-        self.sink.translation(event);
-        if persist && event.status == TranslationStatusKind::Completed {
-            if let (Some(sessions), Some(text)) = (self.sessions.as_ref(), &event.translated_text) {
-                sessions.on_translated_segment(&event.session_id, &event.segment_id, text);
-            }
+    fn emit_failure(&self, event: &TranslationEvent) {
+        if let Some(sessions) = &self.sessions {
+            sessions.mark_unsaved();
         }
+        self.sink.translation(event);
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -758,6 +771,34 @@ impl TranslationManager {
     }
 
     /// Release worker and native model handles. Idempotent.
+    // The marker shares the final FIFO, so its reply follows all earlier
+    // inference and persistence submissions. Never hold a lock while waiting.
+    pub fn flush(&self, timeout: Duration) -> Result<(), AppError> {
+        self.live.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let (reply, rx) = mpsc::channel();
+        let deadline = Instant::now() + timeout;
+        let error = || {
+            AppError::new(
+                "translation_flush_timeout",
+                "Final translations are still pending. Voxen remains open. Retry exit.",
+            )
+        };
+        let mut message = WorkerMessage::Flush(reply);
+        loop {
+            match tx.try_send(message) {
+                Ok(()) => break,
+                Err(TrySendError::Full(returned)) if Instant::now() < deadline => {
+                    message = returned;
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => return Err(error()),
+            }
+        }
+        rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| error())
+    }
+
     pub fn shutdown(&self) {
         self.enabled.store(false, Ordering::SeqCst);
         self.stop.store(true, Ordering::SeqCst);
@@ -829,6 +870,9 @@ fn run_worker(ctx: WorkerContext) {
                 Ok(WorkerMessage::Job(slot.latest.clone()))
             });
         match message {
+            Ok(WorkerMessage::Flush(reply)) => {
+                let _ = reply.send(());
+            }
             Ok(WorkerMessage::Preload { language }) => {
                 process_control(&control_rx, &paths, &mut backend, &loaded_models);
                 if enabled.load(Ordering::SeqCst) {
@@ -870,6 +914,11 @@ fn run_worker(ctx: WorkerContext) {
                     continue;
                 }
                 sink.translation(&event);
+                if job.is_final && event.status == TranslationStatusKind::Failed {
+                    if let Some(sessions) = &sessions {
+                        sessions.mark_unsaved();
+                    }
+                }
                 if job.is_final && event.status == TranslationStatusKind::Completed {
                     if let (Some(sessions), Some(text)) =
                         (sessions.as_ref(), event.translated_text.as_ref())
@@ -1530,6 +1579,36 @@ mod tests {
     }
 
     #[test]
+    fn watermark_is_bounded_and_rejects_late_partials_after_reenable() {
+        let h = create_harness(false, "en", 4);
+        for i in 0..1000 {
+            h.manager
+                .submit(&final_event(&format!("s{i}"), "a", i, "en", "done"));
+        }
+        assert_eq!(h.manager.final_indices.lock().unwrap().len(), 32);
+        h.manager.configure(true, "en");
+        let mut p = final_event("s999", "a", 999, "en", "late");
+        p.is_final = false;
+        h.manager.submit(&p);
+        assert!(h.manager.live.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn flush_cancels_partial_and_waits_for_finals() {
+        let h = create_harness(true, "en", 8);
+        let mut p = final_event("s", "a", 0, "en", "pending");
+        p.is_final = false;
+        h.manager.submit(&p);
+        for i in 1..=3 {
+            h.manager
+                .submit(&final_event("s", &i.to_string(), i, "en", "done"));
+        }
+        h.manager.flush(Duration::from_secs(3)).unwrap();
+        assert_eq!(h.sink.translation_events.lock().unwrap().len(), 3);
+        assert!(h.manager.live.lock().unwrap().is_none());
+    }
+
+    #[test]
     fn stale_in_flight_partial_is_discarded() {
         let harness = create_harness(true, "en", TRANSLATION_QUEUE_CAPACITY);
         *harness.state.block_input.lock().unwrap() = Some("block".to_string());
@@ -1645,6 +1724,7 @@ mod tests {
         harness
             .manager
             .submit(&final_event("s1", "seg-queued", 1, "en", "queued"));
+        let timed_out = harness.manager.flush(Duration::from_millis(20)).is_err();
         let start = Instant::now();
         harness
             .manager
@@ -1653,6 +1733,7 @@ mod tests {
             start.elapsed() < Duration::from_millis(200),
             "submission must never block on the translation queue"
         );
+        assert!(timed_out);
         // The overflow segment produced an immediate error event while the
         // worker was still blocked.
         let events = wait_for_events(&harness.sink, 1, Duration::from_secs(1));
@@ -1660,7 +1741,8 @@ mod tests {
             && event.error.as_ref().map(|e| e.code.as_str()) == Some("translation_queue_full")));
         *harness.state.blocked.lock().unwrap() = false;
         harness.state.block_release.notify_all();
-        let _ = wait_for_events(&harness.sink, 4, Duration::from_secs(3));
+        harness.manager.flush(Duration::from_secs(3)).unwrap();
+        assert_eq!(harness.sink.translation_events.lock().unwrap().len(), 3);
         harness.manager.shutdown();
     }
 

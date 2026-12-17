@@ -1,14 +1,6 @@
 name: Windows Release
 
 on:
-  # Retry the existing source tag without moving it or publishing binaries.
-  workflow_dispatch:
-    inputs:
-      source_tag:
-        description: Source release to validate and publish
-        type: choice
-        required: true
-        options: [v0.3.0]
   push:
     tags:
       - "v*"
@@ -17,16 +9,15 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ inputs.source_tag || github.ref_name }}
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   build-and-release:
     name: Validate and publish release
-    if: github.event_name == 'push' || (github.ref == 'refs/heads/master' && inputs.source_tag == 'v0.3.0')
     runs-on: windows-latest
     env:
-      RELEASE_TAG: ${{ inputs.source_tag || github.ref_name }}
+      RELEASE_TAG: ${{ github.ref_name }}
     defaults:
       run:
         shell: pwsh
@@ -42,13 +33,10 @@ jobs:
       - name: Verify checked-out commit matches pushed tag
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = "${{ env.RELEASE_TAG }}"
+          $tag = $env:RELEASE_TAG
           $head = (git rev-parse HEAD).Trim()
           $tagCommit = (git rev-parse "$tag^{commit}").Trim()
-          if ($tag -eq "v0.3.0" -and $head -ne "c414c8894a2525ff59ccf488a7c4a9bc13a35b68") {
-            throw "Unexpected v0.3.0 tag target"
-          }
-          if ($head -ne $tagCommit) {
+          if ($head -ne $tagCommit -or $head -ne (git rev-parse "$env:GITHUB_SHA^{commit}")) {
             throw "Checked out commit $head does not match tag $tag ($tagCommit). Refusing to build."
           }
           Write-Host "Building exact tag commit $tag = $head"
@@ -74,7 +62,7 @@ jobs:
           cache-on-failure: true
 
       - name: Validate version tag and manifest versions
-        run: node scripts/version-sync.mjs check "${{ env.RELEASE_TAG }}"
+        run: node scripts/version-sync.mjs check "$env:RELEASE_TAG"
 
       - name: Fail clearly if a release already exists for this tag
         env:
@@ -87,46 +75,30 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Release script tests
-        run: npm run test:scripts
-
-      - name: Frontend typecheck
-        run: npm run typecheck
-
-      - name: Frontend production build
-        run: npm run build
-
-      - name: Rust format check
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
-
-      - name: Rust clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-
-      - name: Prepare native runtime for original v0.3.0 tests only
-        if: env.RELEASE_TAG == 'v0.3.0'
+      - name: Stage pinned translation runtime
         run: pwsh -NoProfile -File scripts/stage-translation-runtime.ps1
 
-      - name: Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
-
-      - name: Repository quality gate script
+      - name: Repository quality gate including Rust tests
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
 
-      - name: Compile and stage verified translation runtime for binary releases
-        if: env.RELEASE_TAG != 'v0.3.0'
-        run: pwsh -NoProfile -File scripts/stage-translation-runtime.ps1
-
-      - name: Stage verified NeMo-Speech.cpp runtime for installer bundling
-        if: env.RELEASE_TAG != 'v0.3.0'
+      - name: Stage verified NeMo runtime
         run: pwsh -NoProfile -File scripts/stage-nemo-runtime.ps1
 
-      - name: Build Windows x64 NSIS installer
-        if: env.RELEASE_TAG != 'v0.3.0'
-        run: npm run tauri build -- --bundles nsis
+      - name: Build and verify Windows x64 installer
+        run: pwsh -NoProfile -File scripts/windows-installer/build.ps1 -Tag "$env:RELEASE_TAG"
 
-      - name: Verify installer, runtime contents and SHA-256 checksums
-        if: env.RELEASE_TAG != 'v0.3.0'
-        run: pwsh -NoProfile -File scripts/verify-release.ps1 -Tag "$env:RELEASE_TAG"
+      - name: Test installation and runtime acquisition
+        run: |
+          $version = $env:RELEASE_TAG.Substring(1)
+          $dest = "$env:RUNNER_TEMP\VoxenTest"
+          $p = Start-Process -FilePath (Resolve-Path release-assets/Voxen_${version}_x64-setup.exe).Path -ArgumentList "/S /D=$dest" -Wait -PassThru
+          if ($p.ExitCode -or !(Test-Path "$dest/voxen.exe")) { throw "Installation failed: $($p.ExitCode)" }
+          if (Get-ChildItem $dest -Recurse -File -Include libiomp5md.dll,*.gguf,model.bin,python*.dll) { throw 'Forbidden payload' }
+          foreach ($name in 'voxen_translation_bridge.dll','ctranslate2.dll','Install-OpenMP.ps1','CTRANSLATE2_LICENSE.txt','SENTENCEPIECE_LICENSE.txt','INTEL_OPENMP_NOTICE.txt','THIRD_PARTY_NOTICES.md','absl_LICENSE.txt','protobuf-lite_LICENSE.txt','darts_clone_LICENSE.txt') {
+            if ((Get-FileHash "$dest/translation/$name").Hash -ne (Get-FileHash "src-tauri/target/release/translation/$name").Hash) { throw "Mismatch: $name" }
+          }
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$dest/translation/Install-OpenMP.ps1" -VerifyOnly
+          if ($LASTEXITCODE) { throw 'Download verification failed' }
 
       - name: Create draft GitHub Release for the tag
         env:
@@ -134,10 +106,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = "${{ env.RELEASE_TAG }}"
+          $tag = $env:RELEASE_TAG
           $createArgs = @("release", "create", $tag, "--repo", $env:GH_REPO, "--draft", "--verify-tag", "--title", "Voxen $tag")
-          if ($tag -eq "v0.3.0") {
-            $createArgs += @("--notes-file", "docs/releases/v0.3.0.md")
+          $notes = "docs/releases/$tag.md"
+          if (Test-Path -LiteralPath $notes) {
+            $createArgs += @("--notes-file", $notes)
           } else {
             $createArgs += "--generate-notes"
           }
@@ -154,13 +127,12 @@ jobs:
           gh release view $tag --repo $env:GH_REPO --json isDraft,tagName
 
       - name: Upload verified installer and checksums to draft release
-        if: env.RELEASE_TAG != 'v0.3.0'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = "${{ env.RELEASE_TAG }}"
+          $tag = $env:RELEASE_TAG
           $assets = @(Get-ChildItem -LiteralPath "release-assets" -File | Sort-Object Name | ForEach-Object { $_.FullName })
           if ($assets.Count -ne 2) {
             throw "Expected exactly installer + SHA256SUMS.txt in release-assets, found $($assets.Count) files."
@@ -169,15 +141,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "gh release upload failed with exit code $LASTEXITCODE"
           }
-          $view = gh release view $tag --repo $env:GH_REPO --json assets,isDraft,isPrerelease | ConvertFrom-Json
+          $id = gh api "repos/$env:GH_REPO/releases" --paginate --slurp | ConvertFrom-Json | ForEach-Object { foreach ($page in $_) { foreach ($item in $page) { if ($item.tag_name -eq $tag) { $item.id } } } }
+          if (!$id) { throw "Cannot locate draft" }
+          $view = gh api "repos/$env:GH_REPO/releases/$id" | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0) { throw "Could not verify uploaded release assets." }
           $uploadedNames = @($view.assets | ForEach-Object { $_.name } | Sort-Object)
           $expectedNames = @($assets | ForEach-Object { Split-Path -Leaf $_ } | Sort-Object)
           if (Compare-Object $uploadedNames $expectedNames) {
             throw "Uploaded release assets do not match expected files. Actual: $($uploadedNames -join ', '); expected: $($expectedNames -join ', ')."
           }
-          if ($view.isDraft -ne $true) {
+          if ($view.draft -ne $true) {
             throw "Release was expected to remain a draft until verification completes."
+          }
+          foreach ($file in Get-ChildItem release-assets -File) {
+            $remote = $view.assets | Where-Object name -eq $file.Name
+            if ($remote.digest -ne "sha256:$((Get-FileHash $file.FullName).Hash)") { throw "Draft hash mismatch: $file" }
           }
           Write-Host "Draft release assets verified: $($uploadedNames -join ', ')"
 
@@ -187,13 +165,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = "${{ env.RELEASE_TAG }}"
-          if ($tag -eq "v0.3.0") {
-            $draft = gh release view $tag --repo $env:GH_REPO --json isDraft,assets | ConvertFrom-Json
-            if ($LASTEXITCODE -or !$draft.isDraft -or $draft.assets.Count -ne 0) {
-              throw "Expected a source-only draft with no uploaded binaries."
-            }
-          }
+          $tag = $env:RELEASE_TAG
+          $remote = gh api "repos/$env:GH_REPO/commits/$tag" --jq .sha
+          if ($remote -ne (git rev-parse HEAD)) { throw "Remote tag changed" }
           & gh release edit $tag --repo $env:GH_REPO --draft=false
           if ($LASTEXITCODE -ne 0) {
             throw "gh release edit --draft=false failed with exit code $LASTEXITCODE"
@@ -203,33 +177,12 @@ jobs:
           Write-Host "Published release: $($view.url)"
           Write-Host "Assets: $(@($view.assets | ForEach-Object { $_.name }) -join ', ')"
 
-      - name: Failure summary and unpublished draft cleanup
-        if: failure() && env.RELEASE_TAG != 'v0.3.0'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - name: Verify public downloads
+        if: ${{ success() }}
         run: |
-          $tag = "${{ env.RELEASE_TAG }}"
-          Write-Host "::error::Voxen release failed for $tag. No published release was produced if the failure happened before 'Publish GitHub Release'; inspect the failed step above."
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## Release failed for $tag"
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Review the failed step above. Build/verification failures never publish a release."
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- If a draft release was created for this run, an attempt is made below to delete the unpublished draft. Published releases are never overwritten."
-          $ErrorActionPreference = "Continue"
-          try {
-            $infoJson = gh release view $tag --repo $env:GH_REPO --json isDraft,tagName 2>$null
-            if ($LASTEXITCODE -eq 0) {
-              $info = $infoJson | ConvertFrom-Json
-              if ($info.isDraft -eq $true) {
-                gh release delete $tag --repo $env:GH_REPO --yes
-                if ($LASTEXITCODE -eq 0) {
-                  Write-Host "Deleted unpublished draft release for $tag."
-                  Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Deleted the unpublished draft release for this tag."
-                } else {
-                  Write-Host "::warning::Could not delete draft release for $tag; remove it manually."
-                }
-              }
-            }
-          } catch {
-            Write-Host "No draft release cleanup was needed: $($_.Exception.Message)"
+          $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG"
+          foreach ($file in Get-ChildItem release-assets -File) {
+            $out = Join-Path $env:RUNNER_TEMP $file.Name
+            Invoke-WebRequest "$base/$($file.Name)" -OutFile $out -MaximumRetryCount 4
+            if ((Get-FileHash $out).Hash -ne (Get-FileHash $file.FullName).Hash) { throw "Public hash mismatch: $file" }
           }
-          exit 1

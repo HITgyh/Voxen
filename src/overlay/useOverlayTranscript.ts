@@ -1,4 +1,4 @@
-import { acceptsTranslation } from "../services/translation";
+import { acceptsTranslation, appendFinal } from "../services/translation";
 import { useEffect, useReducer } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -59,15 +59,10 @@ function reduceTranscript(
     if (base.finals.some((item) => item.segmentId === event.segmentId)) {
       return state;
     }
-    const finals = [...base.finals, event].sort(
-      (a, b) => a.segmentIndex - b.segmentIndex,
-    );
-    if (finals.length > MAX_FINALS) {
-      finals.splice(0, finals.length - MAX_FINALS);
-    }
+    const windowed = appendFinal(base, event, MAX_FINALS);
     const partial =
       base.partial?.segmentId === event.segmentId ? null : base.partial;
-    return { ...base, finals, partial, lastSeq };
+    return { ...base, ...windowed, partial, lastSeq };
   }
 
   if (base.finals.some((item) => item.segmentId === event.segmentId)) {

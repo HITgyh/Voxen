@@ -71,6 +71,39 @@ pub struct ExportReceipt {
     pub bytes_written: u64,
 }
 
+/// Project a disposable database snapshot, never the stored transcript.
+/// Missing translations keep their original cue, including timestamps.
+pub fn select_export_content(
+    detail: &mut SessionDetail,
+    mode: crate::settings::TranslationDisplayMode,
+) -> bool {
+    use crate::settings::TranslationDisplayMode::*;
+    for segment in &mut detail.segments {
+        let Some(text) = segment
+            .translated_text
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        else {
+            continue;
+        };
+        match mode {
+            Translation => {
+                segment.text = text.to_owned();
+                segment.raw_text = segment.text.clone();
+                segment.edited_text = None;
+                segment.corrected_text = None;
+                segment.words.clear();
+                segment.is_edited = false;
+                segment.text_source = "translation".to_owned();
+            }
+            Bilingual if text == segment.text.trim() => segment.translated_text = None,
+            _ => {}
+        }
+    }
+    mode == Bilingual
+}
+
 /// Render a transcript into the requested text format.
 pub fn render_export(
     detail: &SessionDetail,
@@ -852,6 +885,40 @@ mod tests {
         );
         assert!(original_txt.contains("the transformer"));
         assert!(!original_txt.contains("Edited segment"));
+    }
+
+    #[test]
+    fn language_selection_preserves_cues_and_falls_back_for_missing_translations() {
+        use crate::settings::TranslationDisplayMode::*;
+        for mode in [Original, Bilingual, Translation] {
+            let mut detail = sample_detail();
+            detail.segments[0].text = "source-probe".into();
+            detail.segments[0].raw_text = "source-probe".into();
+            detail.segments[0].translated_text = Some("第一行\n第二行".into());
+            detail.segments[1].text = "fallback-probe".into();
+            let start = detail.segments[0].start_ms;
+            let options = ExportOptions {
+                include_translation: select_export_content(&mut detail, mode),
+                ..Default::default()
+            };
+            assert_eq!(detail.segments[0].start_ms, start);
+            for format in [
+                ExportFormat::Txt,
+                ExportFormat::Srt,
+                ExportFormat::Vtt,
+                ExportFormat::Json,
+            ] {
+                let output = render_export(&detail, format, &options);
+                assert!(output.contains("fallback-probe"));
+                assert_eq!(output.contains("source-probe"), mode != Translation);
+                assert_eq!(output.contains("第二行"), mode != Original);
+            }
+        }
+        let mut detail = sample_detail();
+        detail.segments[0].text = "中文".into();
+        detail.segments[0].translated_text = Some("中文".into());
+        select_export_content(&mut detail, Bilingual);
+        assert!(detail.segments[0].translated_text.is_none());
     }
 
     #[test]
