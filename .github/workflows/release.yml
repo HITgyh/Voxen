@@ -1,6 +1,14 @@
 name: Windows Release
 
 on:
+  # Retry the existing source tag without moving it or publishing binaries.
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: Source release to validate and publish
+        type: choice
+        required: true
+        options: [v0.3.0]
   push:
     tags:
       - "v*"
@@ -9,13 +17,16 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release-${{ inputs.source_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   build-and-release:
     name: Validate and publish release
+    if: github.event_name == 'push' || (github.ref == 'refs/heads/master' && inputs.source_tag == 'v0.3.0')
     runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ inputs.source_tag || github.ref_name }}
     defaults:
       run:
         shell: pwsh
@@ -24,16 +35,19 @@ jobs:
       - name: Checkout exact tagged commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.ref }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Verify checked-out commit matches pushed tag
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = "${{ github.ref_name }}"
+          $tag = "${{ env.RELEASE_TAG }}"
           $head = (git rev-parse HEAD).Trim()
           $tagCommit = (git rev-parse "$tag^{commit}").Trim()
+          if ($tag -eq "v0.3.0" -and $head -ne "c414c8894a2525ff59ccf488a7c4a9bc13a35b68") {
+            throw "Unexpected v0.3.0 tag target"
+          }
           if ($head -ne $tagCommit) {
             throw "Checked out commit $head does not match tag $tag ($tagCommit). Refusing to build."
           }
@@ -60,13 +74,13 @@ jobs:
           cache-on-failure: true
 
       - name: Validate version tag and manifest versions
-        run: node scripts/version-sync.mjs check "${{ github.ref_name }}"
+        run: node scripts/version-sync.mjs check "${{ env.RELEASE_TAG }}"
 
       - name: Fail clearly if a release already exists for this tag
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          GH_TAG: ${{ github.ref_name }}
+          GH_TAG: ${{ env.RELEASE_TAG }}
         run: |
           pwsh -NoProfile -File scripts/check-release-exists.ps1 -Repository "$env:GH_REPO" -Tag "$env:GH_TAG"
 
@@ -88,6 +102,10 @@ jobs:
       - name: Rust clippy
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
+      - name: Prepare native runtime for original v0.3.0 tests only
+        if: env.RELEASE_TAG == 'v0.3.0'
+        run: pwsh -NoProfile -File scripts/stage-translation-runtime.ps1
+
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
@@ -95,20 +113,20 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
 
       - name: Compile and stage verified translation runtime for binary releases
-        if: github.ref_name != 'v0.3.0'
+        if: env.RELEASE_TAG != 'v0.3.0'
         run: pwsh -NoProfile -File scripts/stage-translation-runtime.ps1
 
       - name: Stage verified NeMo-Speech.cpp runtime for installer bundling
-        if: github.ref_name != 'v0.3.0'
+        if: env.RELEASE_TAG != 'v0.3.0'
         run: pwsh -NoProfile -File scripts/stage-nemo-runtime.ps1
 
       - name: Build Windows x64 NSIS installer
-        if: github.ref_name != 'v0.3.0'
+        if: env.RELEASE_TAG != 'v0.3.0'
         run: npm run tauri build -- --bundles nsis
 
       - name: Verify installer, runtime contents and SHA-256 checksums
-        if: github.ref_name != 'v0.3.0'
-        run: pwsh -NoProfile -File scripts/verify-release.ps1 -Tag "$env:GITHUB_REF_NAME"
+        if: env.RELEASE_TAG != 'v0.3.0'
+        run: pwsh -NoProfile -File scripts/verify-release.ps1 -Tag "$env:RELEASE_TAG"
 
       - name: Create draft GitHub Release for the tag
         env:
@@ -116,7 +134,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = "${{ github.ref_name }}"
+          $tag = "${{ env.RELEASE_TAG }}"
           $createArgs = @("release", "create", $tag, "--repo", $env:GH_REPO, "--draft", "--verify-tag", "--title", "Voxen $tag")
           if ($tag -eq "v0.3.0") {
             $createArgs += @("--notes-file", "docs/releases/v0.3.0.md")
@@ -136,13 +154,13 @@ jobs:
           gh release view $tag --repo $env:GH_REPO --json isDraft,tagName
 
       - name: Upload verified installer and checksums to draft release
-        if: github.ref_name != 'v0.3.0'
+        if: env.RELEASE_TAG != 'v0.3.0'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = "${{ github.ref_name }}"
+          $tag = "${{ env.RELEASE_TAG }}"
           $assets = @(Get-ChildItem -LiteralPath "release-assets" -File | Sort-Object Name | ForEach-Object { $_.FullName })
           if ($assets.Count -ne 2) {
             throw "Expected exactly installer + SHA256SUMS.txt in release-assets, found $($assets.Count) files."
@@ -169,7 +187,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = "${{ github.ref_name }}"
+          $tag = "${{ env.RELEASE_TAG }}"
           if ($tag -eq "v0.3.0") {
             $draft = gh release view $tag --repo $env:GH_REPO --json isDraft,assets | ConvertFrom-Json
             if ($LASTEXITCODE -or !$draft.isDraft -or $draft.assets.Count -ne 0) {
@@ -186,12 +204,12 @@ jobs:
           Write-Host "Assets: $(@($view.assets | ForEach-Object { $_.name }) -join ', ')"
 
       - name: Failure summary and unpublished draft cleanup
-        if: failure() && github.ref_name != 'v0.3.0'
+        if: failure() && env.RELEASE_TAG != 'v0.3.0'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = "${{ env.RELEASE_TAG }}"
           Write-Host "::error::Voxen release failed for $tag. No published release was produced if the failure happened before 'Publish GitHub Release'; inspect the failed step above."
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## Release failed for $tag"
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Review the failed step above. Build/verification failures never publish a release."
