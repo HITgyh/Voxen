@@ -103,6 +103,17 @@ pub enum SubtitleDisplayMode {
     Transcript,
 }
 
+/// How original and translated text are shown in live transcript/subtitles
+/// while optional translation is enabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TranslationDisplayMode {
+    Original,
+    #[default]
+    Bilingual,
+    Translation,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum SubtitleTextAlign {
@@ -154,7 +165,7 @@ impl Default for SubtitleSettings {
     fn default() -> Self {
         Self {
             font_family: "Segoe UI Variable".to_string(),
-            font_size: 30,
+            font_size: 18,
             font_weight: 600,
             font_color: "#ffffff".to_string(),
             text_align: SubtitleTextAlign::Center,
@@ -286,6 +297,10 @@ pub struct AppSettings {
     pub vocabulary: VocabularySettings,
     pub window: WindowSettings,
     pub onboarding: OnboardingSettings,
+    /// Optional local translation is off by default and never affects ASR.
+    pub translation_enabled: bool,
+    /// Original / Bilingual / Translation display when translation is enabled.
+    pub subtitle_display_mode: TranslationDisplayMode,
 }
 
 impl Default for AppSettings {
@@ -305,6 +320,8 @@ impl Default for AppSettings {
             vocabulary: VocabularySettings::default(),
             window: WindowSettings::default(),
             onboarding: OnboardingSettings::default(),
+            translation_enabled: false,
+            subtitle_display_mode: TranslationDisplayMode::Bilingual,
         }
     }
 }
@@ -453,6 +470,11 @@ mod tests {
         assert_eq!(settings.recognition_language, "en");
         assert_eq!(settings.model.selection, "auto");
         assert_eq!(settings.audio.mode, AudioMode::Application);
+        assert!(!settings.translation_enabled);
+        assert_eq!(
+            settings.subtitle_display_mode,
+            TranslationDisplayMode::Bilingual
+        );
     }
 
     #[test]
@@ -710,5 +732,47 @@ mod tests {
         let mut old = old;
         old.sanitize();
         assert_eq!(old.language, "en-US");
+    }
+
+    #[test]
+    fn translation_settings_default_off_bilingual_and_round_trip() {
+        let defaults = AppSettings::default();
+        assert!(!defaults.translation_enabled);
+        assert_eq!(
+            defaults.subtitle_display_mode,
+            TranslationDisplayMode::Bilingual
+        );
+        let value = serde_json::to_value(&defaults).expect("json");
+        assert_eq!(value["translationEnabled"], false);
+        assert_eq!(value["subtitleDisplayMode"], "bilingual");
+
+        // Legacy settings without translation fields load with safe defaults.
+        let legacy = r#"{"version":1,"language":"zh-CN","recognitionLanguage":"ja"}"#;
+        let decoded: AppSettings = serde_json::from_str(legacy).expect("legacy");
+        assert!(!decoded.translation_enabled);
+        assert_eq!(
+            decoded.subtitle_display_mode,
+            TranslationDisplayMode::Bilingual
+        );
+
+        for (mode, text) in [
+            (TranslationDisplayMode::Original, "original"),
+            (TranslationDisplayMode::Bilingual, "bilingual"),
+            (TranslationDisplayMode::Translation, "translation"),
+        ] {
+            let mut settings = AppSettings {
+                translation_enabled: true,
+                subtitle_display_mode: mode,
+                ..AppSettings::default()
+            };
+            settings.sanitize();
+            assert_eq!(settings.subtitle_display_mode, mode);
+            let json = serde_json::to_string(&settings).expect("serialize");
+            let round_trip: AppSettings = serde_json::from_str(&json).expect("deserialize");
+            assert!(round_trip.translation_enabled);
+            assert_eq!(round_trip.subtitle_display_mode, mode);
+            let serialized = serde_json::to_value(&settings).expect("value");
+            assert_eq!(serialized["subtitleDisplayMode"], text);
+        }
     }
 }

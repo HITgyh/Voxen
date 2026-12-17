@@ -77,3 +77,37 @@ export function verticalJustify(
 export function textAlignValue(align: SubtitleTextAlign): CSSProperties["textAlign"] {
   return align;
 }
+
+// Input is newest first. Reserve a complete row for each language before
+// allowing older captions or wrapping a line.
+export function captionLayout(
+  groups: number[],
+  height: number,
+  { fontSize, lineHeight, maxLines }: Pick<SubtitleSettings, "fontSize" | "lineHeight" | "maxLines">,
+) {
+  const gap = 6;
+  const leading = Math.max(1.15, lineHeight);
+  const first = groups[0] ?? 1;
+  const rowHeight = Math.min(
+    Math.ceil(fontSize * leading),
+    Math.max(1, Math.floor((height - gap * (first - 1)) / first)),
+  );
+  const rows: number[][] = [];
+  let remaining = Math.max(first, maxLines);
+  for (const count of groups) {
+    const cost = count * (rowHeight + gap) - (rows.length ? 0 : gap);
+    if (count > remaining || cost > height) break;
+    // Reserve a second source line before showing history.
+    if (rows.length && first === 2 &&
+        (height - cost < rowHeight || remaining - count < 1)) break;
+    rows.push(Array<number>(count).fill(1));
+    remaining -= count;
+    height -= cost;
+  }
+  const extra = Math.min(remaining, Math.floor(height / rowHeight));
+  if (rows.length) {
+    const newest = rows[0];
+    for (let i = 0; i < extra; i++) newest[i % newest.length]++;
+  }
+  return { rows, gap, rowHeight, fontSize: Math.min(fontSize, rowHeight / leading) };
+}

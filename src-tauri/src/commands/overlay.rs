@@ -123,6 +123,7 @@ pub async fn exit_application(
 ) -> Result<(), AppError> {
     let capture = state.capture.clone();
     let sessions = state.sessions.clone();
+    let translation = state.translation.clone();
     let active = capture.is_active() || sessions.get_active_session().is_some();
     if active && !stop_session {
         return Err(AppError::new(
@@ -145,6 +146,8 @@ pub async fn exit_application(
             ));
         }
     }
+    // Release loaded native translation models before process exit.
+    translation.shutdown();
     app.exit(0);
     Ok(())
 }

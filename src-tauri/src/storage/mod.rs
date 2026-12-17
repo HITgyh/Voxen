@@ -12,7 +12,7 @@ use crate::vocabulary::{
     VocabularyImportSummary, VocabularyInput, VocabularyListResult, VocabularyQuery,
 };
 
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 pub const DEFAULT_ENGINE_ID: &str = "nemo-speech";
 
 const V1_SCHEMA: &str = r#"
@@ -152,6 +152,13 @@ CREATE INDEX IF NOT EXISTS idx_vocabulary_category ON vocabulary_entries(categor
 const V4_SCHEMA: &str = r#"
 ALTER TABLE sessions ADD COLUMN recognition_language TEXT;
 ALTER TABLE sessions ADD COLUMN detected_language TEXT;
+"#;
+
+/// Additive Phase T2 migration: optional translation text associated with an
+/// existing transcript segment id. Original `text`, corrected text, edits and
+/// word timings remain untouched; existing sessions stay readable with NULL.
+const V5_SCHEMA: &str = r#"
+ALTER TABLE transcript_segments ADD COLUMN translated_text TEXT;
 "#;
 
 const V3_FTS: &str = r#"
@@ -302,6 +309,9 @@ pub struct TranscriptSegmentRecord {
     pub is_edited: bool,
     /// "original", "corrected" or "edited".
     pub text_source: String,
+    /// Optional translated text associated with this segment id. Original text
+    /// fields above are never replaced by translation.
+    pub translated_text: Option<String>,
     pub words: Vec<TranscriptWordRecord>,
 }
 
@@ -652,7 +662,7 @@ impl Database {
         })?;
         let mut seg_stmt = self.conn.prepare(
             "SELECT id, segment_index, text, COALESCE(start_ms, 0), COALESCE(end_ms, 0), created_at,
-                    corrected_text, edited_text, is_edited
+                    corrected_text, edited_text, is_edited, translated_text
              FROM transcript_segments
              WHERE session_id = ?1
              ORDER BY segment_index ASC, start_ms ASC, created_at ASC, id ASC",
@@ -663,6 +673,7 @@ impl Database {
                 let corrected_text: Option<String> = row.get(6)?;
                 let raw_edited: Option<String> = row.get(7)?;
                 let is_edited: i64 = row.get(8)?;
+                let translated_text: Option<String> = row.get(9)?;
                 let edited_text = if is_edited != 0 {
                     raw_edited.filter(|text| !text.is_empty())
                 } else {
@@ -694,6 +705,7 @@ impl Database {
                     edited_text,
                     is_edited: is_edited != 0,
                     text_source,
+                    translated_text,
                     words: Vec::new(),
                 })
             })?
@@ -1063,6 +1075,33 @@ impl Database {
         self.get_session_summary(id)?.ok_or_else(|| {
             AppError::new("session_not_found", "The requested session was not found.")
         })
+    }
+
+    /// Associate optional translated text with an existing transcript segment.
+    /// The original raw/corrected/edited text and word timings are untouched.
+    pub fn update_segment_translation(
+        &self,
+        session_id: &str,
+        segment_id: &str,
+        translated_text: &str,
+    ) -> Result<bool, AppError> {
+        let text = translated_text.trim();
+        if text.is_empty() {
+            return Ok(false);
+        }
+        let changed = self.conn.execute(
+            "UPDATE transcript_segments
+             SET translated_text = ?3
+             WHERE id = ?1 AND session_id = ?2",
+            params![segment_id, session_id, text],
+        )?;
+        if changed > 0 {
+            let _ = self.conn.execute(
+                "UPDATE sessions SET updated_at = ?2 WHERE id = ?1",
+                params![session_id, now_ms()],
+            );
+        }
+        Ok(changed > 0)
     }
 
     fn ensure_session_exists(&self, id: &str) -> Result<(), AppError> {
@@ -1721,6 +1760,16 @@ fn migrate(conn: &mut Connection, allow_fts: bool) -> Result<bool, AppError> {
         tx.commit()?;
         current = 4;
     }
+    if current < 5 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(V5_SCHEMA)?;
+        tx.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (5, ?1)",
+            [now_ms()],
+        )?;
+        tx.commit()?;
+        current = 5;
+    }
     if current > SCHEMA_VERSION as i64 {
         return Err(AppError::database(
             "Database schema is newer than this application",
@@ -1888,7 +1937,7 @@ mod tests {
         let db = Database::open(&path).expect("open");
         let info = db.storage_info().expect("info");
         assert_eq!(info.schema_version, SCHEMA_VERSION);
-        assert_eq!(info.schema_version, 4);
+        assert_eq!(info.schema_version, 5);
         assert_eq!(info.journal_mode.to_lowercase(), "wal");
         assert!(!info.sqlite_version.is_empty());
         assert!(path.exists());
@@ -1901,7 +1950,7 @@ mod tests {
             .conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .expect("count migrations");
-        assert_eq!(migrations, 4);
+        assert_eq!(migrations, 5);
         assert!(reopened.fts_enabled());
     }
 
@@ -1941,7 +1990,7 @@ mod tests {
             .expect("legacy word");
         }
         let db = Database::open(&path).expect("upgrade");
-        assert_eq!(db.storage_info().expect("info").schema_version, 4);
+        assert_eq!(db.storage_info().expect("info").schema_version, 5);
         let detail = db.get_session_detail("legacy").expect("detail");
         assert_eq!(detail.session.recognition_language, None);
         assert_eq!(detail.session.detected_language, None);
@@ -2582,7 +2631,7 @@ mod tests {
             .expect("v3 segment");
         }
         let db = Database::open(&path).expect("upgrade v3");
-        assert_eq!(db.storage_info().expect("info").schema_version, 4);
+        assert_eq!(db.storage_info().expect("info").schema_version, 5);
         let detail = db.get_session_detail("v3-session").expect("detail");
         assert_eq!(detail.session.title, "Legacy v3");
         assert_eq!(detail.session.engine_id.as_deref(), Some("nemo-speech"));
@@ -2632,7 +2681,7 @@ mod tests {
         }
         let db = Database::open(&path).expect("upgrade");
         let info = db.storage_info().expect("info");
-        assert_eq!(info.schema_version, 4);
+        assert_eq!(info.schema_version, 5);
         let detail = db.get_session_detail("v2-session").expect("detail");
         assert_eq!(detail.session.recognition_language, None);
         assert_eq!(detail.session.detected_language, None);
@@ -3078,5 +3127,104 @@ mod tests {
                 .code,
             "vocabulary_not_found"
         );
+    }
+
+    #[test]
+    fn migration_v4_database_gains_translation_column_without_losing_rows() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("v4.db");
+        {
+            let conn = Connection::open(&path).expect("open raw");
+            conn.execute_batch(
+                "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);",
+            )
+            .expect("migrations table");
+            conn.execute_batch(V1_SCHEMA).expect("v1");
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (1, 1)",
+                [],
+            )
+            .unwrap();
+            conn.execute_batch(V2_SCHEMA).expect("v2");
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (2, 1)",
+                [],
+            )
+            .unwrap();
+            conn.execute_batch(V3_SCHEMA).expect("v3");
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (3, 1)",
+                [],
+            )
+            .unwrap();
+            conn.execute_batch(V4_SCHEMA).expect("v4");
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (4, 1)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO sessions (id, title, source_application, started_at, ended_at,
+                    duration_ms, model_id, engine_id, status, created_at, updated_at,
+                    recognition_language)
+                 VALUES ('v4-session', 'Legacy v4', 'chrome', 1000, 5000, 4000,
+                    'nemotron-streaming-en-0.6b-q8_0', 'nemo-speech', 'completed', 1000, 5000, 'en')",
+                [],
+            )
+            .expect("v4 session");
+            conn.execute(
+                "INSERT INTO transcript_segments
+                    (id, session_id, segment_index, text, start_ms, end_ms, created_at, corrected_text)
+                 VALUES ('v4-seg', 'v4-session', 0, 'Raw legacy text', 200, 900, 1200, 'Corrected legacy text')",
+                [],
+            )
+            .expect("v4 segment");
+        }
+        let db = Database::open(&path).expect("upgrade v4 to v5");
+        assert_eq!(db.storage_info().expect("info").schema_version, 5);
+        let detail = db.get_session_detail("v4-session").expect("detail");
+        assert_eq!(detail.segments.len(), 1);
+        assert_eq!(detail.segments[0].raw_text, "Raw legacy text");
+        assert_eq!(
+            detail.segments[0].corrected_text.as_deref(),
+            Some("Corrected legacy text")
+        );
+        assert_eq!(detail.segments[0].text, "Corrected legacy text");
+        assert_eq!(detail.segments[0].translated_text, None);
+
+        // Translation is associated by segment id and session id; original text
+        // is never replaced.
+        assert!(!db
+            .update_segment_translation("wrong-session", "v4-seg", "译文")
+            .expect("wrong session"));
+        assert!(!db
+            .update_segment_translation("v4-session", "missing-seg", "译文")
+            .expect("missing segment"));
+        assert!(db
+            .update_segment_translation("v4-session", "v4-seg", "原始译文")
+            .expect("update translation"));
+        let updated = db.get_session_detail("v4-session").expect("detail");
+        assert_eq!(updated.segments[0].text, "Corrected legacy text");
+        assert_eq!(updated.segments[0].raw_text, "Raw legacy text");
+        assert_eq!(
+            updated.segments[0].translated_text.as_deref(),
+            Some("原始译文")
+        );
+        // Updating again is safe/idempotent.
+        assert!(db
+            .update_segment_translation("v4-session", "v4-seg", "原始译文")
+            .expect("repeat"));
+        assert_eq!(
+            db.get_session_detail("v4-session")
+                .expect("detail")
+                .segments[0]
+                .translated_text
+                .as_deref(),
+            Some("原始译文")
+        );
+        // Blank translation is ignored.
+        assert!(!db
+            .update_segment_translation("v4-session", "v4-seg", "   ")
+            .expect("blank"));
     }
 }

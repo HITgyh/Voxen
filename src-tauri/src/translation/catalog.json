@@ -1,0 +1,565 @@
+[
+  {
+    "id": "opus-mt-en-zh",
+    "kind": "translation",
+    "name": "OPUS-MT English → Simplified Chinese (INT8)",
+    "role": "Translation en → zh",
+    "architecture": "Marian Transformer (OPUS-MT)",
+    "quantization": "INT8",
+    "runtime": "CTranslate2 4.9.3 (CPU INT8, 4 threads)",
+    "languages": [
+      "en",
+      "zh-CN"
+    ],
+    "streaming": false,
+    "license": "Apache-2.0",
+    "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+    "sizeBytes": 84186504,
+    "sha256": "cf4edfd70334511fed9d7609a88b131865fb9277aec6beb04f4baa5f7e0a9540",
+    "filename": "opus-mt-en-zh",
+    "sources": [
+      {
+        "label": "Voxen translation model packages (Helsinki-NLP OPUS-MT, Apache-2.0)",
+        "url": "https://github.com/HITgyh/Voxen/releases/download/translation-models-v1"
+      }
+    ],
+    "notes": "Direct en → zh. Locally converted from Helsinki-NLP/opus-mt-en-zh @ 408d9bc410a388e1d9aef112a2daba955b945255 to CTranslate2 INT8. Apache-2.0 model by Helsinki-NLP OPUS-MT; license, source README and modification notice are preserved with the model files. Weights are downloaded separately and are never bundled in the installer.",
+    "files": [
+      {
+        "filename": "LICENSE-APACHE-2.0.txt",
+        "sizeBytes": 11560,
+        "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+      },
+      {
+        "filename": "MODEL_NOTICE.txt",
+        "sizeBytes": 2016,
+        "sha256": "ba2dc85d11f5adf3f00b3fd6adbff7c286c987df8547743f38429c2f35c061f1"
+      },
+      {
+        "filename": "README.md",
+        "sizeBytes": 2670,
+        "sha256": "83eee2a6598751f746a057e10d5c9dfd71d6b0cf0146f9e6c1bb3ebd6e90959b"
+      },
+      {
+        "filename": "config.json",
+        "sizeBytes": 233,
+        "sha256": "72901fbd8abd89fb5cf4a388f26fc681f5c4c58a1e1a88b30b879f107270e7ee"
+      },
+      {
+        "filename": "conversion_manifest.json",
+        "sizeBytes": 830,
+        "sha256": "309a6d249d733105937f936617996d28119e5a805237ca1b007a55d5fcdc7560"
+      },
+      {
+        "filename": "model.bin",
+        "sizeBytes": 79567635,
+        "sha256": "327584c20bb83c7e89d595bcfa30b6ef3771c10816f707e892c4bbb1f808a8fb"
+      },
+      {
+        "filename": "shared_vocabulary.json",
+        "sizeBytes": 1368888,
+        "sha256": "4821251fdc0a6c9e889837b42427a90cb3240f71aef89681a5a6de525182a634"
+      },
+      {
+        "filename": "source.spm",
+        "sizeBytes": 806435,
+        "sha256": "5775ddc9e3ff2fae91554da56468ad35ff56edaba870fea74447bc7234bfdaa8"
+      },
+      {
+        "filename": "target.spm",
+        "sizeBytes": 804600,
+        "sha256": "81dc94efa84e4025ef38d25d5d07429fe41e3eb29d44003f1db6fe98487b0052"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "sizeBytes": 44,
+        "sha256": "5df181fba586b7cb37d429c13c4f96cb43fb11de7bb6489733d9eded32418179"
+      },
+      {
+        "filename": "vocab.json",
+        "sizeBytes": 1617791,
+        "sha256": "f1832ca38f7aa158b9a944ff583e4901e6b37d9d4ad9241f03838e636e9cfb03"
+      },
+      {
+        "filename": "SHA256SUMS.txt",
+        "sizeBytes": 901,
+        "sha256": "cf4edfd70334511fed9d7609a88b131865fb9277aec6beb04f4baa5f7e0a9540"
+      },
+      {
+        "filename": "model_manifest.json",
+        "sizeBytes": 2901,
+        "sha256": "13b9154354e27a2fc61c7c9521a03afdf61d6226909cd23d1d636f11a89559cc"
+      }
+    ]
+  },
+  {
+    "id": "opus-mt-de-ZH",
+    "kind": "translation",
+    "name": "OPUS-MT German → Simplified Chinese (INT8)",
+    "role": "Translation de → zh",
+    "architecture": "Marian Transformer (OPUS-MT)",
+    "quantization": "INT8",
+    "runtime": "CTranslate2 4.9.3 (CPU INT8, 4 threads)",
+    "languages": [
+      "de",
+      "zh-CN"
+    ],
+    "streaming": false,
+    "license": "Apache-2.0",
+    "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+    "sizeBytes": 82072877,
+    "sha256": "b892db36dee17fd4a330894e4baf6cd5bf034e4e0f1d9b6629ed546d6c2175d0",
+    "filename": "opus-mt-de-ZH",
+    "sources": [
+      {
+        "label": "Voxen translation model packages (Helsinki-NLP OPUS-MT, Apache-2.0)",
+        "url": "https://github.com/HITgyh/Voxen/releases/download/translation-models-v1"
+      }
+    ],
+    "notes": "Direct de → zh. Locally converted from Helsinki-NLP/opus-mt-de-ZH @ cf77098253bb466b05d2beafd3a3c3dea92ed23b to CTranslate2 INT8. Apache-2.0 model by Helsinki-NLP OPUS-MT; license, source README and modification notice are preserved with the model files. Weights are downloaded separately and are never bundled in the installer.",
+    "files": [
+      {
+        "filename": "LICENSE-APACHE-2.0.txt",
+        "sizeBytes": 11560,
+        "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+      },
+      {
+        "filename": "MODEL_NOTICE.txt",
+        "sizeBytes": 2013,
+        "sha256": "7a407270bec4ba87ee0672142253c65c03dd67c6b9e08d281bd79abfac77de5c"
+      },
+      {
+        "filename": "README.md",
+        "sizeBytes": 1298,
+        "sha256": "4ccfc39353dd5cf6eac45a3c9c5fa2b940427ae3439d7f838ac96bdff3ec6e61"
+      },
+      {
+        "filename": "config.json",
+        "sizeBytes": 233,
+        "sha256": "72901fbd8abd89fb5cf4a388f26fc681f5c4c58a1e1a88b30b879f107270e7ee"
+      },
+      {
+        "filename": "conversion_manifest.json",
+        "sizeBytes": 827,
+        "sha256": "33f503f87ff4a89425b52c673c27b3278524b340fed7aaf8824780b2c62c44e8"
+      },
+      {
+        "filename": "model.bin",
+        "sizeBytes": 77963435,
+        "sha256": "54c3266f82f935b61eb3c9fdda78faa594efbefa9347e32f1613ab75730b07bc"
+      },
+      {
+        "filename": "shared_vocabulary.json",
+        "sizeBytes": 1163112,
+        "sha256": "c88e500a1fe5739306165980b5b81bd1fa226dd92ad9b14d9384e3a5e54e7668"
+      },
+      {
+        "filename": "source.spm",
+        "sizeBytes": 816201,
+        "sha256": "b4133b71df5764b5567a9c0df8a17931bbe0299d2c77a7420f0c6c8efa630778"
+      },
+      {
+        "filename": "target.spm",
+        "sizeBytes": 710619,
+        "sha256": "eb1a4b79ddd8f762289f5c92d352c1f499cccfa93ba2ee7e30ee1c4077e557b2"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "sizeBytes": 104,
+        "sha256": "e8e79841951302b9a677525aa1dc78b4ab7ac090f344615dfd9ab81b5e0d35e7"
+      },
+      {
+        "filename": "vocab.json",
+        "sizeBytes": 1399675,
+        "sha256": "2d2023bdd779d09e6fa962586e18a4e42ad2757c38c158be5e3facbcb9c459a5"
+      },
+      {
+        "filename": "SHA256SUMS.txt",
+        "sizeBytes": 901,
+        "sha256": "b892db36dee17fd4a330894e4baf6cd5bf034e4e0f1d9b6629ed546d6c2175d0"
+      },
+      {
+        "filename": "model_manifest.json",
+        "sizeBytes": 2899,
+        "sha256": "8cb9b5378e341cfb95e38f24bb1f1360157f122485f0526b168edc4af35bf7d7"
+      }
+    ]
+  },
+  {
+    "id": "opus-tatoeba-es-zh",
+    "kind": "translation",
+    "name": "OPUS-MT Tatoeba Spanish → Simplified Chinese (INT8)",
+    "role": "Translation es → zh",
+    "architecture": "Marian Transformer (OPUS-MT)",
+    "quantization": "INT8",
+    "runtime": "CTranslate2 4.9.3 (CPU INT8, 4 threads)",
+    "languages": [
+      "es",
+      "zh-CN"
+    ],
+    "streaming": false,
+    "license": "Apache-2.0",
+    "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+    "sizeBytes": 83623477,
+    "sha256": "0bb01792340cb37e194137356a17a3119f69ae6a1a93f98859da8a317f992b2a",
+    "filename": "opus-tatoeba-es-zh",
+    "sources": [
+      {
+        "label": "Voxen translation model packages (Helsinki-NLP OPUS-MT, Apache-2.0)",
+        "url": "https://github.com/HITgyh/Voxen/releases/download/translation-models-v1"
+      }
+    ],
+    "notes": "Direct es → zh. Locally converted from Helsinki-NLP/opus-tatoeba-es-zh @ 661a8ab259308f9abe5e601ef9b58dcd8e7bf154 to CTranslate2 INT8. Apache-2.0 model by Helsinki-NLP OPUS-MT; license, source README and modification notice are preserved with the model files. Weights are downloaded separately and are never bundled in the installer.",
+    "files": [
+      {
+        "filename": "LICENSE-APACHE-2.0.txt",
+        "sizeBytes": 11560,
+        "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+      },
+      {
+        "filename": "MODEL_NOTICE.txt",
+        "sizeBytes": 2026,
+        "sha256": "c9559567722cf6ac8865e41985db3b217e6d4562cfc0778ac480a634a1c307f6"
+      },
+      {
+        "filename": "README.md",
+        "sizeBytes": 2694,
+        "sha256": "ac12932696599859079d753e60c63ef9d18d7615c913e8679df67b78061e2999"
+      },
+      {
+        "filename": "config.json",
+        "sizeBytes": 233,
+        "sha256": "72901fbd8abd89fb5cf4a388f26fc681f5c4c58a1e1a88b30b879f107270e7ee"
+      },
+      {
+        "filename": "conversion_manifest.json",
+        "sizeBytes": 867,
+        "sha256": "865daa2d6e480db6c657ee22d4fd71d82bca1dfc6b75428817d7d7a4fa236e38"
+      },
+      {
+        "filename": "model.bin",
+        "sizeBytes": 78716739,
+        "sha256": "f0317ad81b2a9b95b8376b871b383e33065db5b615d3b1e547a7f44c60a2274c"
+      },
+      {
+        "filename": "shared_vocabulary.json",
+        "sizeBytes": 1430827,
+        "sha256": "ae670a695ab21b68a1975de6f2d4faf51d16de11b27b1cc03efbfe390c7314e2"
+      },
+      {
+        "filename": "source.spm",
+        "sizeBytes": 835487,
+        "sha256": "7504522be69078e1c0b6c5802b8172c026e9ad6488e20450a14ced4bc1c5e2ae"
+      },
+      {
+        "filename": "special_tokens_map.json",
+        "sizeBytes": 65,
+        "sha256": "09059cedc26bc46bc09a52f05b92d4922e11917e87f3b92059bb1a63a59ab2c4"
+      },
+      {
+        "filename": "target.spm",
+        "sizeBytes": 808965,
+        "sha256": "eb6f683539c3bb672c7fcef7cd7f2b4d673b2b3a54da99f186f92cbbbc8f089a"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "sizeBytes": 230,
+        "sha256": "7d07312e734092254467fd393e250e2fcb1972434a80c10f6de782c9f74c363a"
+      },
+      {
+        "filename": "vocab.json",
+        "sizeBytes": 1809734,
+        "sha256": "c96b5c5e50ad026c1cfe01e4eaaddef11a5ed18657f25ad1218f5f5c85dd6d19"
+      },
+      {
+        "filename": "SHA256SUMS.txt",
+        "sizeBytes": 991,
+        "sha256": "0bb01792340cb37e194137356a17a3119f69ae6a1a93f98859da8a317f992b2a"
+      },
+      {
+        "filename": "model_manifest.json",
+        "sizeBytes": 3059,
+        "sha256": "27e303142fec71a70a8202c9996a09caa1d0e0f16c9fd1025f136f8f395e65a1"
+      }
+    ]
+  },
+  {
+    "id": "opus-mt-ja-en",
+    "kind": "translation",
+    "name": "OPUS-MT Japanese → English pivot (INT8)",
+    "role": "Translation stage 1 (ja → en)",
+    "architecture": "Marian Transformer (OPUS-MT)",
+    "quantization": "INT8",
+    "runtime": "CTranslate2 4.9.3 (CPU INT8, 4 threads)",
+    "languages": [
+      "ja",
+      "en"
+    ],
+    "streaming": false,
+    "license": "Apache-2.0",
+    "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+    "sizeBytes": 81714740,
+    "sha256": "834a1652d7d25310e6f105fab625be6c265d2bf964288574d495fcf7cf31c046",
+    "filename": "opus-mt-ja-en",
+    "sources": [
+      {
+        "label": "Voxen translation model packages (Helsinki-NLP OPUS-MT, Apache-2.0)",
+        "url": "https://github.com/HITgyh/Voxen/releases/download/translation-models-v1"
+      }
+    ],
+    "notes": "Pivot ja → en → zh (stage 1). Locally converted from Helsinki-NLP/opus-mt-ja-en @ 0770961a39ba6bd66305b149c3f4110bcafca2e6 to CTranslate2 INT8. Apache-2.0 model by Helsinki-NLP OPUS-MT; license, source README and modification notice are preserved with the model files. Weights are downloaded separately and are never bundled in the installer.",
+    "files": [
+      {
+        "filename": "LICENSE-APACHE-2.0.txt",
+        "sizeBytes": 11560,
+        "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+      },
+      {
+        "filename": "MODEL_NOTICE.txt",
+        "sizeBytes": 2534,
+        "sha256": "861734d2bbb383f5dd0a479d82d9cbc118387830ee50954f508181d79296c2cd"
+      },
+      {
+        "filename": "README.md",
+        "sizeBytes": 818,
+        "sha256": "0b86e8b0db54d2371edbd3896da45f44c1d1c4d151c6a1164304da49fd841676"
+      },
+      {
+        "filename": "config.json",
+        "sizeBytes": 233,
+        "sha256": "72901fbd8abd89fb5cf4a388f26fc681f5c4c58a1e1a88b30b879f107270e7ee"
+      },
+      {
+        "filename": "conversion_manifest.json",
+        "sizeBytes": 825,
+        "sha256": "381cb26c0055f75bcf61feb5f7e166e7166c5761970b257cf0ad24fe6042a923"
+      },
+      {
+        "filename": "model.bin",
+        "sizeBytes": 77339435,
+        "sha256": "94ea549b9aaca8b4899d8406f8323c1c558874534ba629659af9874c63bbdf63"
+      },
+      {
+        "filename": "shared_vocabulary.json",
+        "sizeBytes": 1269578,
+        "sha256": "cf966973a41dd460ef8f784480e134d719ab9cd655aaaacbabf2fd97bb0e168f"
+      },
+      {
+        "filename": "source.spm",
+        "sizeBytes": 781853,
+        "sha256": "d0b5c3b10b5959f056ff2c86e2f2356129242ff1fc72d3a4a34d6a8c0eee4e57"
+      },
+      {
+        "filename": "target.spm",
+        "sizeBytes": 801883,
+        "sha256": "35d89c704e270d441fade716a3931d49c43179400682edcca7f180694982a2f6"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "sizeBytes": 42,
+        "sha256": "9db10a7f6e536bc53ecdd33bb23fa7ba610d20ee7959059a9deee5f33d636e54"
+      },
+      {
+        "filename": "vocab.json",
+        "sizeBytes": 1501341,
+        "sha256": "0483c9c2b3deade6d6fbfe149eccf9cd3c44c77b348232030ae2d81400d65b61"
+      },
+      {
+        "filename": "SHA256SUMS.txt",
+        "sizeBytes": 901,
+        "sha256": "834a1652d7d25310e6f105fab625be6c265d2bf964288574d495fcf7cf31c046"
+      },
+      {
+        "filename": "model_manifest.json",
+        "sizeBytes": 3737,
+        "sha256": "8f1fee773e13b34409e99a16016a7f53d23566b8386fe91054897cc9fbe814f8"
+      }
+    ]
+  },
+  {
+    "id": "opus-mt-ROMANCE-en",
+    "kind": "translation",
+    "name": "OPUS-MT Romance → English pivot (INT8)",
+    "role": "Translation stage 1 (pt → en)",
+    "architecture": "Marian Transformer (OPUS-MT)",
+    "quantization": "INT8",
+    "runtime": "CTranslate2 4.9.3 (CPU INT8, 4 threads)",
+    "languages": [
+      "pt",
+      "en"
+    ],
+    "streaming": false,
+    "license": "Apache-2.0",
+    "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+    "sizeBytes": 83841158,
+    "sha256": "d7731bf67969758cfcdb90e132e3760e9df4503cef9de8b851125b3014179700",
+    "filename": "opus-mt-ROMANCE-en",
+    "sources": [
+      {
+        "label": "Voxen translation model packages (Helsinki-NLP OPUS-MT, Apache-2.0)",
+        "url": "https://github.com/HITgyh/Voxen/releases/download/translation-models-v1"
+      }
+    ],
+    "notes": "Pivot pt → en → zh (stage 1). Locally converted from Helsinki-NLP/opus-mt-ROMANCE-en @ e9ca9975e3972afd80732f08ce01d3a1339f47f8 to CTranslate2 INT8. Apache-2.0 model by Helsinki-NLP OPUS-MT; license, source README and modification notice are preserved with the model files. Weights are downloaded separately and are never bundled in the installer.",
+    "files": [
+      {
+        "filename": "LICENSE-APACHE-2.0.txt",
+        "sizeBytes": 11560,
+        "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+      },
+      {
+        "filename": "MODEL_NOTICE.txt",
+        "sizeBytes": 2544,
+        "sha256": "1c5cdbb8bd48f759ea56b3f90d22d3b03d93b88e232f77cf9bd674183257fa05"
+      },
+      {
+        "filename": "README.md",
+        "sizeBytes": 2155,
+        "sha256": "9150c322db005f83bbb3c6794754b3896d94e88f2a938d8298f030ad07eef02b"
+      },
+      {
+        "filename": "config.json",
+        "sizeBytes": 233,
+        "sha256": "72901fbd8abd89fb5cf4a388f26fc681f5c4c58a1e1a88b30b879f107270e7ee"
+      },
+      {
+        "filename": "conversion_manifest.json",
+        "sizeBytes": 830,
+        "sha256": "34676b35454fd9c2d6f655a2aee9e366a4745fbb0c583364ac31af3004ac17b0"
+      },
+      {
+        "filename": "model.bin",
+        "sizeBytes": 79567635,
+        "sha256": "a272e9946142e12dc7eb52050977bd480b19e47381f6024eee995f3df05b0412"
+      },
+      {
+        "filename": "shared_vocabulary.json",
+        "sizeBytes": 1211401,
+        "sha256": "2396b36bc5e308c188d49d55c53074cf41df8582fdfe6217d6fb16597bb4fb99"
+      },
+      {
+        "filename": "source.spm",
+        "sizeBytes": 800087,
+        "sha256": "baeab21ec00d0b490382b82499ef0348235c5a8e75de28aec8290adf62b007c4"
+      },
+      {
+        "filename": "target.spm",
+        "sizeBytes": 779494,
+        "sha256": "121d4e0a20cda2052945d790d335f421f7bea7fa6b0ff7fbc9112eed5f12036f"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "sizeBytes": 265,
+        "sha256": "bc9965c5b3ff411850236229245cdf8076e138e57f82f623833981dfa512a4e8"
+      },
+      {
+        "filename": "vocab.json",
+        "sizeBytes": 1460304,
+        "sha256": "1ffaf15a0b51f0774c1dc24a1a675859dc18fc7705ebe6a0ac45a9c560457c29"
+      },
+      {
+        "filename": "SHA256SUMS.txt",
+        "sizeBytes": 901,
+        "sha256": "d7731bf67969758cfcdb90e132e3760e9df4503cef9de8b851125b3014179700"
+      },
+      {
+        "filename": "model_manifest.json",
+        "sizeBytes": 3749,
+        "sha256": "d61371f2565a3c5b1680d3d4f26962a3dc3f259b81698b9a0368d4a001ab0b52"
+      }
+    ]
+  },
+  {
+    "id": "opus-mt-fr-en",
+    "kind": "translation",
+    "name": "OPUS-MT French → English pivot (INT8)",
+    "role": "Translation stage 1 (fr → en)",
+    "architecture": "Marian Transformer (OPUS-MT)",
+    "quantization": "INT8",
+    "runtime": "CTranslate2 4.9.3 (CPU INT8, 4 threads)",
+    "languages": [
+      "fr",
+      "en"
+    ],
+    "streaming": false,
+    "license": "Apache-2.0",
+    "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+    "sizeBytes": 80767647,
+    "sha256": "56e203ebc9321a4f363a5937693aca6423f2dfefa3dbd4656cb96787182e0310",
+    "filename": "opus-mt-fr-en",
+    "sources": [
+      {
+        "label": "Voxen translation model packages (Helsinki-NLP OPUS-MT, Apache-2.0)",
+        "url": "https://github.com/HITgyh/Voxen/releases/download/translation-models-v1"
+      }
+    ],
+    "notes": "Pivot fr → en → zh (stage 1). Locally converted from Helsinki-NLP/opus-mt-fr-en @ c4aed37b318c763fd177aa449b44e3b783cc6c02 to CTranslate2 INT8. Apache-2.0 model by Helsinki-NLP OPUS-MT; license, source README and modification notice are preserved with the model files. Weights are downloaded separately and are never bundled in the installer.",
+    "files": [
+      {
+        "filename": "LICENSE-APACHE-2.0.txt",
+        "sizeBytes": 11560,
+        "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+      },
+      {
+        "filename": "MODEL_NOTICE.txt",
+        "sizeBytes": 2534,
+        "sha256": "45ae205829db9a692042211cac79a31734790abb66ff66819fd51bb19da3b0b8"
+      },
+      {
+        "filename": "README.md",
+        "sizeBytes": 1250,
+        "sha256": "a923263e9691f40ce7c9afe5d59f6296051439ae7776a158d18d57258be48195"
+      },
+      {
+        "filename": "config.json",
+        "sizeBytes": 233,
+        "sha256": "72901fbd8abd89fb5cf4a388f26fc681f5c4c58a1e1a88b30b879f107270e7ee"
+      },
+      {
+        "filename": "conversion_manifest.json",
+        "sizeBytes": 825,
+        "sha256": "3a9031744ca19d1fee85e09b3adc5063bc5adfb7b241662834bd4c0f225e75a0"
+      },
+      {
+        "filename": "model.bin",
+        "sizeBytes": 76714395,
+        "sha256": "8c070c110a94dca4693be7c93ecbfdd09bce99eefbf902b1e7b45cbea2a10fd4"
+      },
+      {
+        "filename": "shared_vocabulary.json",
+        "sizeBytes": 1112211,
+        "sha256": "528a527b3504bda364600f8bd7a2db1b0d7f82ef97a33ba0e80c289c4ae63c24"
+      },
+      {
+        "filename": "source.spm",
+        "sizeBytes": 802397,
+        "sha256": "78d0e717c77053f1c4b856d8661d9cb87c64f083a35418c087b9146300e4f585"
+      },
+      {
+        "filename": "target.spm",
+        "sizeBytes": 778395,
+        "sha256": "173e9f493a668fe396d599e28d414a201193094e6ffd7a4678e5aab0f6d3d838"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "sizeBytes": 42,
+        "sha256": "47de9ce87378593016432f8dc657202c03913ab3ce0c15d7f78d51edfc3ff9a3"
+      },
+      {
+        "filename": "vocab.json",
+        "sizeBytes": 1339166,
+        "sha256": "945c604346ce15ce4aff9001001e7f925e336d942c4087017f191871162cbdc4"
+      },
+      {
+        "filename": "SHA256SUMS.txt",
+        "sizeBytes": 901,
+        "sha256": "56e203ebc9321a4f363a5937693aca6423f2dfefa3dbd4656cb96787182e0310"
+      },
+      {
+        "filename": "model_manifest.json",
+        "sizeBytes": 3738,
+        "sha256": "e93e8ba5a860c23ba48fe6a5d37578a31915eef0d61f86c38b4c822942f71b2b"
+      }
+    ]
+  }
+]

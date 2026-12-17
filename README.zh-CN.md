@@ -10,9 +10,22 @@
 
 Voxen 是一款本地优先的 Windows 桌面应用，用于实时多语言语音识别。它只捕获用户选定的单个 Windows 应用的音频，在设备本地使用 NVIDIA CUDA 加速（或 CPU 回退）完成语音识别，并显示低延迟的实时字幕和浮动字幕窗口——不依赖云端 ASR、账号、遥测或通用大语言模型。
 
-支持的识别语言（仅手动选择）：**英语（默认）、简体中文、日语、德语、葡萄牙语、法语、西班牙语、韩语**。转录文本保持原始口语语言，Voxen 不提供翻译，也不提供自动语言检测。
+支持的识别语言（仅手动选择）：**英语（默认）、简体中文、日语、德语、葡萄牙语、法语、西班牙语、韩语**。不提供自动语言检测。可选本地翻译（默认关闭，CPU INT8，不联网）可将临时和已确认片段翻译为简体中文，支持双语或仅译文显示，并始终保留原始转录文本：
 
-> **当前状态：** v0.2.0（手动多语言识别，Windows x64，尚未发布）。Windows 11 x64 是受支持的目标平台，也是唯一完成实机验证的平台。**不支持 macOS**。已验证与未验证的配置请参见[硬件要求](#硬件要求)、[docs/HARDWARE_VALIDATION_REPORT.md](docs/HARDWARE_VALIDATION_REPORT.md)（Phase 9）以及 [validation/phase10/README.md](validation/phase10/README.md)（Phase 10 多语言验证）。
+| 源语言 | 翻译路线 |
+|---|---|
+| 英语 | en → zh |
+| 德语 | de → zh |
+| 西班牙语 | es → zh |
+| 日语 | ja → en → zh |
+| 葡萄牙语 | pt → en → zh |
+| 法语 | fr → en → zh |
+| 简体中文 | 直通（不加载模型） |
+| 韩语 | 不可用 |
+
+翻译模型权重不随安装包分发，需在模型管理器中按需单独下载；`%LOCALAPPDATA%\VoxenTranslationModels` 中已有且校验通过的模型会被复用而不会覆盖。
+
+> **当前状态：** v0.3.0（仅发布源码，Windows x64）。Windows 11 x64 是受支持的目标平台，也是唯一完成实机验证的平台。**不支持 macOS**。已验证与未验证的配置请参见[硬件要求](#硬件要求)、[docs/HARDWARE_VALIDATION_REPORT.md](docs/HARDWARE_VALIDATION_REPORT.md)（Phase 9）以及 [validation/phase10/README.md](validation/phase10/README.md)（Phase 10 多语言验证）。
 
 ## 产品定位
 
@@ -21,16 +34,17 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 ## 主要功能
 
 - **本地实时多语言转录（手动选择语言）**：通过 Rust FFI 调用 NeMo-Speech.cpp v0.3.1 C ABI：英语使用 Nemotron Streaming EN 0.6B Q8_0；简体中文、日语、德语、葡萄牙语、法语、西班牙语、韩语使用 Nemotron 3.5 ASR Streaming 0.6B Q8_0，并传入显式的语言专用提示。不提供自动语言检测。支持 CUDA 加速（已在 RTX 4060 Ti 8 GB 上验证）和显式 CPU 回退。详见 [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md)。
+- **可选本地翻译**：默认关闭。通过已验证的 C ABI 桥接调用原生 CTranslate2 4.9.3 CPU INT8（4 线程），使用独立的有界 FIFO 翻译工作线程，ASR 永不等待翻译。临时译文约每 300 毫秒原位更新，仅保存最终译文；中文原样直通且不加载模型；不提供韩语翻译。可在实时转录或“设置 → 翻译”中启用；显示模式包括原文、双语（启用时默认）和译文。详见 [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md)。
 - **按应用捕获音频**：基于 Windows WASAPI Process Loopback，仅捕获所选应用及其子进程。Voxen **绝不**回退到系统全局音频、麦克风、虚拟音频设备或其他应用。
 - **音频设备变化监测与恢复**：使用原生 `IMMNotificationClient` 检测设备变化，对 Process Loopback 进行探测验证和必要重建，采用有限重试、明确恢复状态和音频缺口统计，同时保留会话与已加载的 ASR 运行时。
 - **临时与最终转录**：使用 Silero VAD v5（ONNX Runtime，CPU）进行语音分段（含前后缓冲和端点静音）；临时文本原地更新，已确认的最终片段不可变。
-- **本地转写库**：SQLite WAL 持久化（schema v4，含会话识别语言与模型元数据）、FTS5 全文搜索、会话重命名/描述/标签、保留原始 ASR 文本的显示文本编辑，以及 TXT / SRT / WebVTT / JSON 导出（JSON 包含识别语言元数据；Unicode 安全）。
+- **本地转写库**：SQLite WAL 持久化（schema v5；通过增量迁移为现有片段添加 `translated_text`，并按片段 ID 关联翻译文本，同时保留会话识别语言与模型元数据）、FTS5 全文搜索、会话重命名/描述/标签、保留原始 ASR 文本的显示文本编辑，以及 TXT / SRT / WebVTT / JSON 导出（仅在启用翻译时附加译文，不替换原文；Unicode 安全）。
 - **极简浮动字幕**：透明、置顶、可缩放的独立字幕窗口，只保留小型隐藏按钮、顶部拖动条、原生缩放手柄和可选择文本。外观与行为设置位于“设置 → 字幕”。
 - **快捷面板（Quick Panel）**：紧凑的三功能面板——选择音频源、开始/停止转录、显示/隐藏浮动字幕，另有紧凑的识别语言、界面语言与设置入口。
 - **Windows 系统集成**：系统托盘、可配置全局快捷键、开机启动注册、单实例保护、最小化到托盘、记住主窗口/快捷面板/字幕窗口位置与尺寸。
-- **英文 / 简体中文界面**：支持 `en-US`（默认）和 `zh-CN`，在主窗口、快捷面板、浮动字幕、托盘、通知和对话框间实时同步。识别语言是独立的手动设置（`en`、`zh-CN`、`ja`、`de`、`pt`、`fr`、`es`、`ko`）；界面语言不会改变 ASR 语言，识别文本也绝不会被翻译。
+- **英文 / 简体中文界面**：支持 `en-US`（默认）和 `zh-CN`，在主窗口、快捷面板、浮动字幕、托盘、通知和对话框间实时同步。识别语言是独立的手动设置（`en`、`zh-CN`、`ja`、`de`、`pt`、`fr`、`es`、`ko`）；界面语言不会改变 ASR 语言。翻译是独立的可选设置，默认关闭。
 - **自定义词汇表**：支持手动词条、六类主题、CSV/JSON 导入导出，可选的保守整词纠正在最终转录文本上应用，同时保留原始 ASR 输出。
-- **模型管理**：列出英语与多语言 Nemotron 模型及语言、大小、SHA-256、运行时兼容性、已加载/当前使用状态和许可门槛；显式接受许可、用户主动发起的下载进度/取消/重试、SHA-256 校验、通过唯一 ASR 工作线程加载/卸载切换、删除保护与损坏模型恢复。模型权重不随安装包分发，也绝不会自动下载。
+- **模型管理**：列出 ASR Nemotron/Parakeet 模型以及六个 Apache-2.0 OPUS-MT 翻译模型及语言、大小、SHA-256、运行时兼容性、已加载/当前使用状态和许可门槛；必需时显式接受许可、用户主动发起的下载进度/取消/重试、逐文件 SHA-256 校验、翻译模型标记就绪前进行原生分词器/模型初始化、通过唯一 ASR 工作线程加载/卸载切换、删除保护与损坏模型恢复。模型权重不随安装包分发，也绝不会自动下载。
 - **默认本地隐私**：没有 Voxen 账号、遥测、分析、云端转录或后台联网；唯一的运行时网络操作是用户主动发起的模型下载。
 
 ## 界面截图
@@ -52,7 +66,7 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 - **支持目标：** Windows 11 x64（`x86_64-pc-windows-msvc`）。
 - **不支持：** macOS、Linux、Windows ARM64、32 位 Windows。
 - Windows 10 build 20348+ 预计提供 WASAPI process-loopback API，但 Phase 9 **未在 Windows 10 上测试**，不属于已验证的官方支持配置。
-- **已安装版本验证：** v0.1.1 NSIS 安装包已在本机 Windows 11 参考机器上构建、校验（负载与哈希）、安装并验证。**全新 Windows 虚拟机/干净系统安装**（无已有应用数据和预装 VC++ 运行时）**尚未测试**，因此目前不能声称可在任意干净 Windows 环境直接运行。v0.2.0 已在本地构建并通过负载/版本/校验和验证（见下方安装包完整性），但**尚未发布**，也未覆盖安装到现有 v0.1.1 参考安装上。
+- **已安装版本验证：** v0.1.1 NSIS 安装包已在本机 Windows 11 参考机器上构建、校验（负载与哈希）、安装并验证。**全新 Windows 虚拟机/干净系统安装**（无已有应用数据和预装 VC++ 运行时）**尚未测试**，因此目前不能声称可在任意干净 Windows 环境直接运行。下方安装包验证记录仅针对早期本地构建。
 
 ## 硬件要求
 
@@ -76,8 +90,8 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 ## 软件依赖
 
 - **运行时必需：** Microsoft Edge WebView2 Runtime（Windows 11 已包含）；CUDA 模式需要兼容的 NVIDIA 显卡驱动（CPU 模式不需要 NVIDIA GPU）；Windows WASAPI/COM API。
-- **v0.1.1 发布安装包内置：** NeMo-Speech.cpp v0.3.1 Windows x64 CUDA 运行时 DLL（包含官方上游包中可再分发的 CUDA 13 cuBLAS/cuBLASLt 以及微软签名的 MSVC 运行时 DLL）、Silero VAD v5 ONNX 模型、ONNX Runtime 1.28.2 DLL，以及上游许可证/声明/CUDA EULA。**不包含模型权重。**
-- **首次启动后下载（按模型由用户主动发起）：** 英语所需的 Nemotron Streaming EN 0.6B Q8_0 GGUF（约 667 MiB），以及简体中文/日语/德语/葡萄牙语/法语/西班牙语/韩语所需的 Nemotron 3.5 ASR Streaming 0.6B Q8_0 GGUF（约 707 MiB）；均在模型管理器中显式接受许可后下载，可同时安装；仅使用英语的用户不需要下载多语言模型。
+- **安装包内置：** NeMo-Speech.cpp v0.3.1 Windows x64 CUDA 运行时 DLL（包含官方上游包中可再分发的 CUDA 13 cuBLAS/cuBLASLt 以及微软签名的 MSVC 运行时 DLL）、Silero VAD v5 ONNX 模型、ONNX Runtime 1.28.2 DLL、原生翻译运行时（`voxen_translation_bridge.dll`、CTranslate2 4.9.3 `ctranslate2.dll`、Intel OpenMP `libiomp5md.dll`；不包含 CUDA 翻译 DLL），以及上游许可证/声明文件。**不包含模型权重。**
+- **首次启动后下载（按模型由用户主动发起）：** 英语所需的 Nemotron Streaming EN 0.6B Q8_0 GGUF（约 667 MiB），以及简体中文/日语/德语/葡萄牙语/法语/西班牙语/韩语所需的 Nemotron 3.5 ASR Streaming 0.6B Q8_0 GGUF（约 707 MiB）；均在模型管理器中显式接受许可后下载，可同时安装；仅使用英语的用户不需要下载多语言模型。可选 OPUS-MT 翻译模型（Apache-2.0，每个模型目录约 77–84 MB，共享的 `opus-mt-en-zh` 只下载一次）在模型管理器中单独下载并逐文件校验；`%LOCALAPPDATA%\VoxenTranslationModels` 中已有且校验通过的模型会被复用而不会覆盖。
 - **在已验证配置上，终端用户不需要安装：** Rust、Node.js、Python、Visual Studio IDE、CUDA Toolkit。关于干净系统/VC++ 运行时注意事项，请见 [docs/DEPENDENCY_MANIFEST.md](docs/DEPENDENCY_MANIFEST.md)——干净虚拟机验证尚未完成，项目所有者仍需确认 MSVC 运行时部署策略。
 
 ## 安装
@@ -87,7 +101,7 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 请仅从官方仓库 Releases 页面下载 Voxen：
 **https://github.com/HITgyh/Voxen/releases**
 
-> **已发布版本与源码版本：** 最新已发布的 GitHub Release 是 **v0.1.1**。当前源码树准备为 **v0.2.0**（多语言），尚未自动发布；在项目所有者发布之前不存在 v0.2.0 标签或发布资产。如需在发布前使用 v0.2.0 安装包，请按发布指南在本地构建。
+> **v0.3.0 仅发布源码，不附带安装包。** 本地构建请克隆 v0.3.0 标签以取得源码归档中排除的 ONNX Runtime DLL。安装 MSVC x64 工具后运行 `pwsh -NoProfile -File scripts/stage-translation-runtime.ps1` 准备翻译运行库。
 
 1. 下载对应版本的 Windows 安装包（例如 `Voxen_0.1.1_x64-setup.exe`）以及 `SHA256SUMS.txt`。
 2. 在 PowerShell 中校验 SHA-256：
@@ -107,12 +121,13 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 
 - **v0.1.1（已发布）：** `Voxen_0.1.1_x64-setup.exe` — 492,804,690 字节（469.98 MiB）；
   SHA-256 `9a0da913d16974185843e6363b644f8532e853a09377db6a67c93ca79d3b66b4`。
-- **v0.2.0（包含手动语言细化的本地构建，未发布）：** `Voxen_0.2.0_x64-setup.exe` —
-  492,786,192 字节（469.96 MiB）；SHA-256
-  `e583bfcb4b892526412a7e1c6f8400c44a2b41708f196f64c6f0b2184f3a00f3`。
+- **v0.2.0（包含可选原生翻译集成的本地构建，未发布）：** `Voxen_0.2.0_x64-setup.exe` —
+  506,124,999 字节（482.68 MiB）；SHA-256
+  `2cfe816ef586d454d3b2414cb0432a72706f1563843754517f6295034559f943`。
   已由 `scripts/verify-release.ps1 -Tag v0.2.0` 验证（版本元数据、x64 负载、内置 NeMo/CUDA
-  运行时与许可证、无 GGUF 模型权重；生成 SHA256SUMS）。目前不存在 v0.2.0 标签或 GitHub Release。
-- 内置运行时包含 NeMo/CUDA DLL、许可证/CUDA EULA、Silero VAD、ONNX Runtime；不包含 GGUF 模型权重。
+  运行时与许可证、原生翻译 CPU 运行时与声明、无 GGUF/OPUS-MT 模型权重；生成 SHA256SUMS）。
+
+- 内置运行时包含 NeMo/CUDA DLL、许可证/CUDA EULA、Silero VAD、ONNX Runtime，以及 CPU 翻译运行时（桥接 DLL、CTranslate2 4.9.3、Intel OpenMP；不包含 CUDA 翻译 DLL）；不包含 GGUF/OPUS-MT 模型权重。
 
 ## 首次运行设置
 
@@ -123,6 +138,7 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
    - 简体中文、日语、德语、葡萄牙语、法语、西班牙语、韩语使用 **Nemotron 3.5 ASR Streaming 0.6B**。
 4. 下载所选 Q8_0 模型。Voxen 会先写入临时 `.partial` 文件，校验大小和 SHA-256，然后原子安装（默认 `%APPDATA%\com.voxen.desktop\models`，或 `VOXEN_MODELS_DIR`）。启动时或未经用户操作时绝不会下载模型。
 5. 打开“实时转录”，在紧凑选择器中选择识别语言（默认英语），在要转录的应用中开始播放音频，选择该应用，点击“开始监听”，需要时点击“显示浮动字幕”。
+6. 可选翻译：在**设置 → 模型**中下载所需的 OPUS-MT 模型（或复用 `%LOCALAPPDATA%\VoxenTranslationModels` 中已验证的模型），然后在**实时转录**或**设置 → 翻译**中启用翻译。所需模型缺失时开关会被禁用，并提供指向对应模型条目的下载链接。翻译默认关闭；启用后默认字幕模式为双语（原文 / 双语 / 译文）。中文为直通；不提供韩语翻译。
 
 ## Nemotron 模型
 
@@ -155,6 +171,7 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 6. 使用**快捷面板**（侧边栏按钮或托盘“打开快捷面板”）：选择音源、识别语言、开始/停止转录、显示/隐藏浮动字幕、设置和界面语言。
 7. 打开“历史记录”搜索/筛选会话、查看转录、编辑显示文本（保留原始 ASR 文本）、复制并导出 TXT/SRT/VTT/JSON。
 8. 在“设置 → 词汇”中添加自定义词汇（仅在最终文本上进行保守的整词纠正，保留原始 ASR 文本和时间戳）。
+9. 启用翻译后，可在实时转录或“设置 → 翻译”中切换原文 / 双语 / 译文；该模式同时作用于实时转录、浮动字幕和附加译文导出字段。翻译永远不会阻塞或延迟语音识别。
 
 ## 音频捕获说明
 
@@ -164,7 +181,7 @@ Voxen 仅通过 Windows WASAPI Process Loopback（`ActivateAudioInterfaceAsync` 
 
 - 界面语言：英语（`en-US`，默认）和简体中文（`zh-CN`），可在“设置 → 通用”或快捷面板中选择，立即生效并持久化。
 - 主窗口、快捷面板、浮动字幕、托盘菜单/提示、通知、对话框和错误信息均跟随所选界面语言。
-- 界面语言与识别语言相互独立。界面本地化不会改变 ASR 语言，转录文本保持原始口语语言——Voxen 不提供翻译功能。
+- 界面语言与识别语言相互独立。界面本地化不会改变 ASR 语言；可选本地翻译由“设置 → 翻译”独立控制，默认关闭。
 
 ## 本地处理与隐私
 
@@ -216,14 +233,14 @@ CUDA、实时节拍（英语 → Nemotron EN 0.6B；其余七种 → Nemotron 3.
 ## 已知限制
 
 - **仅支持 Windows；已验证 Windows 11 x64。** 不支持 macOS/Linux/ARM64；Windows 10 未测试。
-- **不提供翻译**——转录保持原始口语语言；界面中文本地化不会翻译语音/转录内容。
-- **多语言限制**——仅支持手动选择语言，不提供自动语言检测。英语（默认）使用英语专用模型；简体中文、日语、德语、葡萄牙语、法语、西班牙语和韩语需要单独下载 Nemotron 3.5 模型（约 707 MiB）并接受许可协议。模型缺失时绝不会静默回退到英语或其他语言。简体中文（`zh-CN`）属于广覆盖质量档位，在小样本中的人名/生僻词表现低于欧洲语言；日语/韩语小样本 CER 也相对较高。转录保持原始口语语言，不提供翻译。已验证质量/性能及未验证项见 [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md) 与 [validation/phase10/README.md](validation/phase10/README.md)。
+- **可选翻译限制**——仅支持 CPU INT8（不提供 CUDA 翻译），支持英语、德语、西班牙语、日语、葡萄牙语和法语翻译为简体中文，以及中文直通；**不提供韩语翻译**。临时和已确认片段均可翻译，且永不阻塞 ASR。模型权重不随安装包分发，每个所需 OPUS-MT 模型目录需在模型管理器中下载（每个约 80 MB；中间路线复用共享的 `opus-mt-en-zh`）。模型缺失、损坏或无法初始化时翻译开关被禁用，并提供直接的模型管理链接。
+- **多语言限制**——仅支持手动选择语言，不提供自动语言检测。英语（默认）使用英语专用模型；简体中文、日语、德语、葡萄牙语、法语、西班牙语和韩语需要单独下载 Nemotron 3.5 模型（约 707 MiB）并接受许可协议。模型缺失时绝不会静默回退到英语或其他语言。简体中文（`zh-CN`）属于广覆盖质量档位，在小样本中的人名/生僻词表现低于欧洲语言；日语/韩语小样本 CER 也相对较高。可选本地翻译独立于 ASR 质量。已验证质量/性能及未验证项见 [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md) 与 [validation/phase10/README.md](validation/phase10/README.md)。
 - **Phase 10 手动语言验证：** 在参考机器上通过 ASR 工作线程与 SQLite/导出链路测试了真实 FLEURS `dev` 录音（每种语言 3 段）的全部八种手动选择语言；所有用例均通过历史/导出检查（Unicode 文本、识别语言元数据、词时间戳）。原有 13 个 ignored 英语/音频硬件测试保留；逐语言实时 WASAPI 捕获、完整 FLEURS、8 GB 以下显存和低配硬件**未测试**。
 - **不支持麦克风/系统全局捕获/回退**——仅捕获所选应用进程树。
 - **无音频磁盘缓冲**——使用有界内存环形缓冲，溢出会被报告。
 - **未实现 Parakeet 推理**——仅注册/可下载。
 - **无原生词汇偏置**——仅对最终文本进行保守后处理。
-- **不支持说话人分离、摘要、在线翻译、字幕翻译或自动视频播放控制。**
+- **不支持说话人分离、摘要、在线翻译或自动视频播放控制。**
 - **字幕窗口未实现背景模糊**——透明 WebView2 无法可靠合成桌面背景模糊；请使用背景/窗口透明度。
 - **受保护/DRM 音频**可能通过 process loopback 静音或不可用。
 - **浏览器进程树范围：** 同一浏览器进程树下的多个标签页/窗口音频可能被一起捕获；无法在同一浏览器进程树内隔离单个标签页。
@@ -235,6 +252,7 @@ CUDA、实时节拍（英语 → Nemotron EN 0.6B；其余七种 → Nemotron 3.
 
 - **“找不到 NeMo-Speech.cpp 运行时”/缺少 DLL：** 确认安装包已通过 `scripts/stage-nemo-runtime.ps1` 正确暂存运行时；开发环境可设置 `VOXEN_NEMO_RUNTIME_DIR` 或运行 `scripts/install-nemo-runtime.ps1`。在仪表盘诊断中查看搜索路径和缺少的 DLL。
 - **模型缺失/损坏：** 设置 → 模型 / 模型管理 → 接受许可证、下载或校验 SHA-256；删除损坏模型后重新下载。七种非英语语言请确认 **Nemotron 3.5 ASR Streaming 0.6B** 已安装且许可已接受；Voxen 不会回退到英语模型或其他语言。
+- **翻译开关禁用/翻译缺失：** 翻译提示中点击对应模型条目（模型管理）下载并验证所需 OPUS-MT 模型（Apache-2.0，不随安装包分发）。不提供韩语翻译；中文直通无需模型。如提示缺少翻译运行时，请确认安装包包含 `resources/translation/`（开发构建使用 `scripts/stage-translation-runtime.ps1`）。
 - **监听时无法更改识别语言：** 请先停止转录。当前会话保持其语言与模型；新选择应用于下一次会话。
 - **没有列出应用：** 先在目标应用中开始播放；Windows 音频会话必须处于活动状态；点击刷新。受保护/DRM 或非标准音频应用可能不会暴露可捕获会话。
 - **已保存音源不可用：** Voxen 有意不自动切换；请在实时转录/快捷面板选择替换音源或重启应用。

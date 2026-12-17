@@ -1,3 +1,4 @@
+import { acceptsTranslation } from "../services/translation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -23,6 +24,7 @@ import {
   type ModelDownloadEvent,
   type ModelVerification,
   type TranscriptEvent,
+  type TranslationEvent,
   type WavTestStarted,
 } from "../services/tauri";
 
@@ -30,6 +32,7 @@ export interface TranscriptView {
   sessionId: string | null;
   finals: TranscriptEvent[];
   partial: TranscriptEvent | null;
+  translations: Record<string, TranslationEvent>;
 }
 
 interface UseAsrEngineOptions {
@@ -51,6 +54,7 @@ export function useAsrEngine({
     sessionId: null,
     finals: [],
     partial: null,
+    translations: {},
   });
   const [started, setStarted] = useState<WavTestStarted | null>(null);
   const [download, setDownload] = useState<ModelDownloadEvent | null>(null);
@@ -102,7 +106,12 @@ export function useAsrEngine({
           const base: TranscriptView =
             previous.sessionId === incoming.sessionId
               ? previous
-              : { sessionId: incoming.sessionId, finals: [], partial: null };
+              : {
+                  sessionId: incoming.sessionId,
+                  finals: [],
+                  partial: null,
+                  translations: {},
+                };
 
           if (incoming.isFinal) {
             // Rust is authoritative: simply display the confirmed segment once.
@@ -129,6 +138,26 @@ export function useAsrEngine({
             return base;
           }
           return { ...base, partial: incoming };
+        });
+      });
+
+      await register<TranslationEvent>("translation-event", (incoming) => {
+        setTranscript((previous) => {
+          if (
+            previous.sessionId &&
+            previous.sessionId !== incoming.sessionId
+          ) {
+            return previous;
+          }
+          if (!acceptsTranslation(previous, incoming)) return previous;
+          return {
+            ...previous,
+            sessionId: previous.sessionId ?? incoming.sessionId,
+            translations: {
+              ...previous.translations,
+              [incoming.segmentId]: incoming,
+            },
+          };
         });
       });
 
@@ -194,12 +223,12 @@ export function useAsrEngine({
     async (wavPath: string, realtimePaced: boolean) => {
       const result = await withAction("start", async () => {
         setMetrics(null);
-        setTranscript({ sessionId: null, finals: [], partial: null });
+        setTranscript({ sessionId: null, finals: [], partial: null, translations: {} });
         return startTestTranscription(wavPath, realtimePaced);
       });
       if (result) {
         setStarted(result);
-        setTranscript({ sessionId: result.sessionId, finals: [], partial: null });
+        setTranscript({ sessionId: result.sessionId, finals: [], partial: null, translations: {} });
         await onEngineChangedRef.current();
       }
       return result;
@@ -279,7 +308,7 @@ export function useAsrEngine({
 
   const clearError = useCallback(() => setError(null), []);
   const resetTranscript = useCallback(() => {
-    setTranscript({ sessionId: null, finals: [], partial: null });
+    setTranscript({ sessionId: null, finals: [], partial: null, translations: {} });
   }, []);
 
   return {

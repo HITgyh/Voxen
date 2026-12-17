@@ -130,7 +130,11 @@ inside the Tauri executable/resources; development dependencies and `node_module
 - Bundled runtime license tree in release installer:
   `nemo-speech/share/licenses/nemo-speech/` (`LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`,
   `nvidia/cuda-runtime/EULA.txt`, third-party sub-licenses), `onnxruntime/ONNXRUNTIME_LICENSE.txt`,
-  `vad/SILERO_VAD_LICENSE.txt`.
+  `vad/SILERO_VAD_LICENSE.txt`, and the optional CPU translation runtime notices under
+  `translation/` (`CTRANSLATE2_LICENSE.txt`, `SENTENCEPIECE_LICENSE.txt`,
+  `INTEL_OPENMP_NOTICE.txt`, `THIRD_PARTY_NOTICES.md`). OPUS-MT model directories downloaded by
+  the user retain their Apache-2.0 license and modification notices; see
+  `docs/releases/v0.3.0.md`.
 - Model license snapshot: `licenses/NVIDIA-Open-Model-License.html`; app Model Manager requires
   explicit acceptance before downloading Nemotron.
 - Missing/unfinished notices: full transitive Rust/npm license texts are not currently aggregated
@@ -164,3 +168,16 @@ inside the Tauri executable/resources; development dependencies and `node_module
   https://docs.nvidia.com/cuda/archive/13.0.2/eula/index.html.md
 - Microsoft Learn — [Latest supported Visual C++ Redistributable downloads](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170)
 - Microsoft Learn — [Redistribute Visual C++ files](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files?view=msvc-170)
+
+## v0.3.0 source-only distribution
+
+The publisher confirmed applicable Visual Studio licensing and compliance with
+[Microsoft redistribution conditions](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files).
+This release distributes no Microsoft runtime. The prior table records the earlier audit.
+
+The Windows [Intel OpenMP 2025.3.0 package](https://pypi.org/project/intel-openmp/2025.3.0/)
+contains the same libiomp5md.dll SHA-256 as the pinned CTranslate2 wheel.
+Its August 2024 Developer Tools EULA sections 1.I, 2.1.D and 7.3 require checking
+the applicable redistributable list and binding downstream restrictions and liability
+terms. No approved agreement or matching redistributable list has been supplied.
+Attribution alone does not establish clearance. Resolve these before publishing binaries.

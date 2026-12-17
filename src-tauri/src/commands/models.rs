@@ -5,7 +5,9 @@ use tauri::State;
 use crate::error::AppError;
 use crate::models::download::{partial_path, ModelDownloadEvent};
 use crate::models::verify::{verify_model_file, ModelVerification};
-use crate::models::{ModelDescriptor, ModelInstallState, ModelsResponse};
+use crate::models::{
+    verify_translation_model, ModelDescriptor, ModelInstallState, ModelKind, ModelsResponse,
+};
 use crate::platform::{now_ms, open_url};
 use crate::settings::AppSettings;
 use crate::AppState;
@@ -82,7 +84,16 @@ pub fn download_model(
         ));
     }
     let dest = state.models.model_path(&descriptor);
-    if let Ok(meta) = fs::metadata(&dest) {
+    if descriptor.kind == ModelKind::Translation {
+        state.models.mark_integrity_state(&descriptor.id, None);
+        let info = state.models.get(&descriptor.id)?;
+        if info.installed {
+            return Err(AppError::new(
+                "model_already_installed",
+                "The translation model directory is already present. Use Verify to check its files, or Remove it before downloading again.",
+            ));
+        }
+    } else if let Ok(meta) = fs::metadata(&dest) {
         if meta.is_file() && meta.len() == descriptor.size_bytes {
             return Err(AppError::new(
                 "model_already_installed",
@@ -113,6 +124,54 @@ pub async fn verify_model(
 ) -> Result<ModelVerification, AppError> {
     let descriptor = state.models.descriptor(&model_id)?.clone();
     let path = state.models.model_path(&descriptor);
+    if descriptor.kind == ModelKind::Translation {
+        let paths = state.paths.clone();
+        let directory_exists = path.is_dir();
+        let verification = tauri::async_runtime::spawn_blocking(move || {
+            let result = verify_translation_model(&descriptor, &path);
+            if !result.valid {
+                return result;
+            }
+            let Some(spec) = crate::translation::routes::model_load_spec(&descriptor.id) else {
+                return ModelVerification {
+                    valid: false,
+                    expected_size_bytes: descriptor.size_bytes,
+                    actual_size_bytes: result.actual_size_bytes,
+                    expected_sha256: descriptor.sha256.clone(),
+                    actual_sha256: result.actual_sha256.clone(),
+                    message: format!(
+                        "No native load configuration exists for {}.",
+                        descriptor.id
+                    ),
+                };
+            };
+            match crate::translation::native::verify_model_initializes(&paths, &path, &spec) {
+                Ok(()) => result,
+                Err(error) => ModelVerification {
+                    valid: false,
+                    expected_size_bytes: descriptor.size_bytes,
+                    actual_size_bytes: result.actual_size_bytes,
+                    expected_sha256: descriptor.sha256.clone(),
+                    actual_sha256: result.actual_sha256.clone(),
+                    message: format!(
+                        "Model files passed SHA-256 verification, but native tokenizer/model initialization failed: {}",
+                        error.message
+                    ),
+                },
+            }
+        })
+        .await
+        .map_err(|e| AppError::internal(format!("Model verification task failed: {e}")))?;
+        state.models.mark_integrity_state(
+            &model_id,
+            if verification.valid || !directory_exists {
+                None
+            } else {
+                Some(ModelInstallState::Corrupt)
+            },
+        );
+        return Ok(verification);
+    }
     let expected_size = descriptor.size_bytes;
     let expected_sha256 = descriptor.sha256.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -150,13 +209,28 @@ pub fn remove_model(
         }
     }
     let path = state.models.model_path(&descriptor);
-    if let Err(error) = fs::remove_file(&path) {
-        if error.kind() != std::io::ErrorKind::NotFound {
-            return Err(AppError::io("Failed to remove model file", error));
+    if descriptor.kind == ModelKind::Translation {
+        state.translation.unload_models()?;
+        if let Err(error) = fs::remove_dir_all(&path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                return Err(AppError::io(
+                    "Failed to remove translation model directory",
+                    error,
+                ));
+            }
         }
+        let staging = partial_path(&path);
+        let _ = fs::remove_dir_all(&staging);
+        state.models.mark_integrity_state(&model_id, None);
+    } else {
+        if let Err(error) = fs::remove_file(&path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                return Err(AppError::io("Failed to remove model file", error));
+            }
+        }
+        let tmp = partial_path(&path);
+        let _ = fs::remove_file(tmp);
     }
-    let tmp = partial_path(&path);
-    let _ = fs::remove_file(tmp);
     let info = state.models.get(&model_id)?;
     if info.status == ModelInstallState::Installed {
         return Err(AppError::internal(

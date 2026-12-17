@@ -19,7 +19,7 @@
 *.jpg binary
 *.ico binary
 *.icns binary
-*.dll binary
+*.dll binary export-ignore
 *.onnx binary
 *.exe binary
 *.zip binary

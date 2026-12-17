@@ -148,3 +148,8 @@ validation/**/*.wav
 validation/phase*/debug-*.png
 validation/phase*/*-crop.png
 validation/phase*/app*.log
+
+# Native translation runtime binaries are staged by
+# scripts/stage-translation-runtime.ps1 from pinned artifacts; notices/source
+# stay tracked. Model weights are never bundled.
+src-tauri/resources/translation/*.dll

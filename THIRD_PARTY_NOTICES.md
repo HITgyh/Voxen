@@ -1,13 +1,15 @@
 # Third-Party Notices
 
-Voxen's own source code does not bundle the ASR model weights in the application installer.
-ASR models are downloaded separately after explicit user confirmation and remain subject to their
-own licenses. The lightweight Silero VAD ONNX model and ONNX Runtime DLL are bundled as resources for
-local voice activity detection. Release installers also bundle the NeMo-Speech.cpp v0.3.1 Windows
-x64 CUDA runtime DLLs (including redistributable CUDA/cuBLAS and MSVC runtime DLLs included in the
-official upstream archive) together with the upstream license/notice files and NVIDIA CUDA EULA;
-large model weights remain outside the installer. The NeMo-Speech.cpp runtime is staged from the
-SHA-256-verified official archive at release time and is not committed to Git.
+Voxen's own source code does not bundle the ASR or translation model weights in the application
+installer. Models are downloaded separately after explicit user action (and license acceptance
+where required) and remain subject to their own licenses. The lightweight Silero VAD ONNX model and
+ONNX Runtime DLL are bundled as resources for local voice activity detection. Release installers
+also bundle the NeMo-Speech.cpp v0.3.1 Windows x64 CUDA runtime DLLs (including redistributable
+CUDA/cuBLAS and MSVC runtime DLLs included in the official upstream archive) together with the
+upstream license/notice files and NVIDIA CUDA EULA, plus the CPU-only native translation runtime
+(CTranslate2/SentencePiece/Intel OpenMP). Large model weights remain outside the installer. The
+NeMo-Speech.cpp and translation runtimes are staged from SHA-256-verified pinned artifacts and are
+not committed to Git.
 
 This file records the third-party components and model licenses known to the project as of
 2026-12-16. It is not legal advice; review notices before distributing binaries. Voxen's own
@@ -73,6 +75,21 @@ application source license has not yet been selected (see README).
   Include them only as permitted by NVIDIA.
 - **MSVC runtime DLLs** (`msvcp140*.dll`, `vcruntime140*.dll`, `concrt140.dll`, `vcomp140.dll`)
   included in the upstream NeMo-Speech.cpp archive are bundled unmodified for runtime loading.
+- **Optional local translation runtime** (Phase T2): bundled under
+  `resources/translation/` as `voxen_translation_bridge.dll` (Voxen C ABI bridge),
+  `ctranslate2.dll` (**CTranslate2 4.9.3**, MIT), `libiomp5md.dll` (**Intel(R) OpenMP Runtime**,
+  Intel oneAPI runtime terms; attribution in `INTEL_OPENMP_NOTICE.txt`), and statically linked
+  **SentencePiece 0.1.99** (Apache-2.0). License/notice texts are included in
+  `CTRANSLATE2_LICENSE.txt`, `SENTENCEPIECE_LICENSE.txt`, `INTEL_OPENMP_NOTICE.txt`, and
+  `THIRD_PARTY_NOTICES.md` under `src-tauri/resources/translation/`. No Python runtime or CUDA
+  translation DLLs are included.
+- **OPUS-MT translation models** (optional, not bundled): six Helsinki-NLP models
+  (`opus-mt-en-zh`, `opus-mt-de-ZH`, `opus-tatoeba-es-zh`, `opus-mt-ja-en`,
+  `opus-mt-ROMANCE-en`, `opus-mt-fr-en`) declared Apache-2.0 in their model cards/metadata.
+  Model Manager downloads them individually after user action and verifies pinned per-file
+  SHA-256 values; each model directory retains its upstream README, Apache-2.0 license text,
+  modification notice, and checksum manifest. See `docs/TRANSLATION_T2_REPORT.md` and
+  `docs/TRANSLATION_NATIVE_POC_REPORT.md`.
 
 ## Application framework and libraries
 

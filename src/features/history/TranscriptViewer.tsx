@@ -773,7 +773,14 @@ export function TranscriptViewer({
                       </div>
                     </div>
                   ) : (
-                    <p className="viewer-segment__text">{highlightText(displayText(segment))}</p>
+                    <>
+                      <p className="viewer-segment__text">{highlightText(displayText(segment))}</p>
+                      {segment.translatedText && (
+                        <p className="viewer-segment__translation">
+                          {segment.translatedText}
+                        </p>
+                      )}
+                    </>
                   )}
                 </article>
               );

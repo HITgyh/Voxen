@@ -1273,3 +1273,66 @@ body.overlay-body .overlay-line {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+
+/* Phase T2: optional local translation controls and bilingual subtitle text */
+.live-translation-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 210px;
+  max-width: 330px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.live-translation-controls .toggle-row {
+  margin: 0;
+}
+
+.live-translation-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.overlay-captions > .overlay-line {
+  /* Keep the newest words visible when a sentence outgrows its rows. */
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.overlay-captions > .overlay-line > span {
+  flex: none;
+}
+
+.viewer-segment__translation {
+  color: var(--text);
+}
+
+.live-translation-failed {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--danger, #ff8c7a);
+}
+
+.overlay-line--translation {
+  opacity: 0.84;
+  font-size: 0.9em;
+}
+
+.overlay-transcript-segment {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.model-card--focused {
+  outline: 2px solid var(--accent, #f2a43a);
+  outline-offset: 2px;
+}

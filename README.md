@@ -14,10 +14,26 @@ NVIDIA CUDA acceleration (or CPU fallback), and displays low-latency live captio
 subtitle window — without cloud ASR, accounts, telemetry, or a general-purpose LLM.
 
 Supported recognition languages (manual selection only): **English (default), Simplified Chinese,
-Japanese, German, Portuguese, French, Spanish, Korean**. Transcripts stay in the spoken language;
-Voxen does not translate them. Automatic language detection is not provided.
+Japanese, German, Portuguese, French, Spanish, Korean**. Automatic language detection is not
+provided. Optional local translation (off by default, CPU INT8, no cloud) can show translated
+Simplified Chinese alongside or instead of the live transcript:
 
-> **Current status:** v0.2.0 (manual multilingual recognition; Windows x64, not yet published). Windows
+| Source | Route |
+|---|---|
+| English | en → zh |
+| German | de → zh |
+| Spanish | es → zh |
+| Japanese | ja → en → zh |
+| Portuguese | pt → en → zh |
+| French | fr → en → zh |
+| Simplified Chinese | Passthrough (no model) |
+| Korean | Not available |
+
+Translation model weights are downloaded separately from Model Manager, except that already
+installed models under `%LOCALAPPDATA%\VoxenTranslationModels` are verified and reused. Original
+transcript text is always preserved.
+
+> **Current status:** v0.3.0 (source only, Windows x64). Windows
 > 11 x64 is the supported target and the only platform verified on hardware. macOS is **not
 > supported**. See [Hardware requirements](#hardware-requirements),
 > [docs/HARDWARE_VALIDATION_REPORT.md](docs/HARDWARE_VALIDATION_REPORT.md) (Phase 9) and
@@ -41,6 +57,12 @@ validation (documented below).
   Q8_0 with explicit language-specific prompts. No automatic language detection. CUDA acceleration
   (verified on RTX 4060 Ti 8 GB) and explicit CPU fallback. See
   [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md).
+- **Optional local translation** — off by default. Native CTranslate2 4.9.3 CPU INT8 (4 threads)
+  via the validated C ABI bridge, with an independent bounded FIFO translation worker so ASR never
+  waits for translation. Partial translations update in place at roughly 300 ms intervals. Only finals are saved. Chinese passthrough needs no model; Korean
+  translation is unavailable. Enable it on Live Transcript or in Settings → Translation; display
+  modes are Original, Bilingual (default when enabled), and Translation. See
+  [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
 - **Application-specific audio capture** — Windows WASAPI Process Loopback captures only the
   selected application and its child processes. Voxen **never** falls back to system-wide audio,
   microphone, virtual audio devices, or another application.
@@ -50,10 +72,11 @@ validation (documented below).
 - **Partial + final transcripts** — Silero VAD v5 (ONNX Runtime, CPU) speech segmentation with
   pre-roll/post-roll and endpoint silence; provisional text updates in place; confirmed finals are
   immutable.
-- **Local library** — SQLite WAL persistence (schema v4, including session recognition/detected
-  language and model metadata), FTS5 full-text search, session rename/description/tags, segment
-  display-text editing preserving original ASR text, and TXT/SRT/WebVTT/JSON export (JSON includes
-  language metadata; Unicode-safe).
+- **Local library** — SQLite WAL persistence (schema v5; additive `translated_text` column keyed
+  to the existing segment id, plus session recognition language and model metadata), FTS5
+  full-text search, session rename/description/tags, segment display-text editing preserving
+  original ASR text, and TXT/SRT/WebVTT/JSON export (additive translated text only when
+  translation is enabled; Unicode-safe).
 - **Minimal floating subtitles** — transparent, always-on-top, resizable overlay with only a small
   hide button, top drag strip, native resize grip, and selectable text. Appearance/behavior options
   live in Settings → Subtitles.
@@ -64,15 +87,18 @@ validation (documented below).
   single-instance guard, minimize-to-tray behavior, remembered main/Quick Panel/overlay geometry.
 - **English / Simplified Chinese UI** — interface localization (`en-US` default, `zh-CN`)
   synchronized across main window, Quick Panel, overlay, tray, notifications, and dialogs. The
-  recognition language is a separate setting (`auto`, `en`, `zh-CN`, `ja`, `de`, `pt`, `fr`, `es`,
-  `ko`); the interface locale never changes ASR language and recognized text is never translated.
+  recognition language is a separate manual setting (`en`, `zh-CN`, `ja`, `de`, `pt`, `fr`, `es`,
+  `ko`); the interface locale never changes ASR language. Translation is an independent optional
+  setting.
 - **Custom vocabulary** — manual terms, six subject categories, CSV/JSON import/export, optional
   conservative whole-word correction on final transcript text while preserving raw ASR output.
-- **Model Manager** — lists the English and multilingual Nemotron models with languages, size,
-  SHA-256, runtime compatibility, loaded/active status and license gates; explicit license
-  acceptance, user-initiated download progress/cancel/retry, SHA-256 verification, load/unload
-  switching through the single ASR worker, removal protection and corrupt-model recovery. Model
-  weights are not bundled and are never downloaded automatically.
+- **Model Manager** — lists the ASR Nemotron/Parakeet models and the six Apache-2.0 OPUS-MT
+  translation models with languages, size, SHA-256, runtime compatibility, loaded/active status
+  and license gates; explicit license acceptance where required, user-initiated download
+  progress/cancel/retry, per-file SHA-256 verification, native tokenizer/model initialization
+  before a translation model is marked ready, load/unload switching through the single ASR
+  worker, removal protection and corrupt-model recovery. No model weights are bundled or
+  downloaded automatically.
 - **Privacy by default** — no Voxen accounts, telemetry, analytics, cloud transcription, or runtime
   network calls except the user-initiated model download.
 
@@ -100,9 +126,7 @@ Transcript/Quick Panel and the multilingual model card to Model Manager.*
 - **Installed release verification:** v0.1.1 NSIS installer built, verified (payload/hash), and
   installed/tested on the Windows 11 reference machine. **Clean Windows VM installation**
   (without existing app data or preinstalled VC++ runtime) has **not** been tested; do not assume
-  clean-machine portability yet. v0.2.0 was built and payload/version/checksum-verified locally
-  (see installer integrity below) but is **not published** and was not installed over the existing
-  v0.1.1 reference installation.
+  clean-machine portability yet. The following installer checks refer to earlier local builds.
 
 ## Hardware requirements
 
@@ -144,15 +168,19 @@ loopback, and transcription. Values marked *Estimated* are guidance, not validat
 - **Required at runtime:** Microsoft Edge WebView2 Runtime (included with Windows 11); a compatible
   NVIDIA graphics driver for CUDA mode (CPU mode does not require an NVIDIA GPU); Windows
   WASAPI/COM APIs.
-- **Bundled in the v0.1.1 release installer:** NeMo-Speech.cpp v0.3.1 Windows x64 CUDA runtime
-  DLLs (including redistributable CUDA 13 cuBLAS/cuBLASLt and Microsoft-signed MSVC runtime DLLs
-  from the official upstream archive), Silero VAD v5 ONNX model, ONNX Runtime 1.28.2 DLL, and
-  upstream license/notice/CUDA EULA files. No model weights are bundled.
+- **Bundled in the installer:** NeMo-Speech.cpp v0.3.1 Windows x64 CUDA runtime DLLs (including
+  redistributable CUDA 13 cuBLAS/cuBLASLt and Microsoft-signed MSVC runtime DLLs from the official
+  upstream archive), Silero VAD v5 ONNX model, ONNX Runtime 1.28.2 DLL, native translation runtime
+  (`voxen_translation_bridge.dll`, CTranslate2 4.9.3 `ctranslate2.dll`, Intel OpenMP
+  `libiomp5md.dll`; no CUDA translation DLLs), and upstream license/notice files. No model weights
+  are bundled.
 - **Downloaded after first launch (user-initiated, per model):** Nemotron Streaming EN 0.6B Q8_0
   GGUF (~667 MiB) for English, and/or Nemotron 3.5 ASR Streaming 0.6B Q8_0 GGUF (~707 MiB) for
   Simplified Chinese/Japanese/German/Portuguese/French/Spanish/Korean, each after explicit license
-  acceptance in Model Manager. Both may be installed side by side; English-only users do not need
-  the multilingual model.
+  acceptance in Model Manager. Optional OPUS-MT translation models (Apache-2.0, ~77–84 MB per model
+  directory; shared `opus-mt-en-zh` downloaded once for direct English and all pivot routes) are
+  downloaded individually in Model Manager and verified per file. Existing verified models under
+  `%LOCALAPPDATA%\VoxenTranslationModels` are reused without overwriting.
 - **Not required on end-user machines on the verified configuration:** Rust, Node.js, Python,
   Visual Studio IDE, CUDA Toolkit. See the clean-machine/VC++ caveats in
   [docs/DEPENDENCY_MANIFEST.md](docs/DEPENDENCY_MANIFEST.md) — clean-VM validation is pending and
@@ -165,10 +193,9 @@ loopback, and transcription. Values marked *Estimated* are guidance, not validat
 Download Voxen **only** from the official repository Releases page:
 **https://github.com/HITgyh/Voxen/releases**
 
-> **Published vs source version:** the latest published GitHub Release is **v0.1.1**. This source
-> tree is prepared as **v0.2.0** (multilingual) and has not been published automatically; no v0.2.0
-> tag or release assets exist until the owner publishes them. Build locally with the Release Guide
-> if you need a v0.2.0 installer before then.
+> **v0.3.0 is source only.** No Windows installer is attached. For a local build, clone
+> the v0.3.0 tag to include the tracked ONNX Runtime DLL omitted from source archives.
+> Run `pwsh -NoProfile -File scripts/stage-translation-runtime.ps1` with MSVC x64 tools.
 
 1. Download the Windows installer for the desired version (for example
    `Voxen_0.1.1_x64-setup.exe`) and `SHA256SUMS.txt`.
@@ -197,14 +224,15 @@ Download Voxen **only** from the official repository Releases page:
 
 - **v0.1.1 (published):** `Voxen_0.1.1_x64-setup.exe` — 492,804,690 bytes (469.98 MiB);
   SHA-256 `9a0da913d16974185843e6363b644f8532e853a09377db6a67c93ca79d3b66b4`.
-- **v0.2.0 (local build with manual-only refinement, not published):** `Voxen_0.2.0_x64-setup.exe`
-  — 492,786,192 bytes (469.96 MiB); SHA-256
-  `e583bfcb4b892526412a7e1c6f8400c44a2b41708f196f64c6f0b2184f3a00f3`.
+- **v0.2.0 (local build with optional native translation integration, not published):**
+  `Voxen_0.2.0_x64-setup.exe` — 506,124,999 bytes (482.68 MiB); SHA-256
+  `2cfe816ef586d454d3b2414cb0432a72706f1563843754517f6295034559f943`.
   Verified by `scripts/verify-release.ps1 -Tag v0.2.0` (version metadata, x64 payload, bundled
-  NeMo/CUDA runtime and licenses, no GGUF/model weights; SHA256SUMS generated). No v0.2.0 tag or
-  GitHub Release exists yet.
-- Bundled runtime includes NeMo/CUDA DLLs, licenses/CUDA EULA, Silero VAD, ONNX Runtime; no GGUF
-  model weights.
+  NeMo/CUDA runtime and licenses, native translation CPU runtime and notices, no GGUF/model
+  weights; SHA256SUMS generated).
+- Bundled runtime includes NeMo/CUDA DLLs, licenses/CUDA EULA, Silero VAD, ONNX Runtime, and the CPU
+  translation runtime (bridge, CTranslate2 4.9.3, Intel OpenMP; no CUDA translation DLLs); no
+  GGUF/OPUS-MT model weights.
 
 ## First-run setup
 
@@ -220,6 +248,12 @@ Download Voxen **only** from the official repository Releases page:
 5. Open **Live Transcript**, select the recognition language in the compact selector (default
    English), start audio playback in the app you want to transcribe, select the application, press
    **Start Listening**, and optionally **Show Floating Subtitles**.
+6. Optional translation: download the required OPUS-MT model(s) in **Settings → Models** (or use
+   existing verified models under `%LOCALAPPDATA%\VoxenTranslationModels`), then enable
+   **Translation** in **Live Transcript** or **Settings → Translation**. If required models are
+   missing, the toggle is disabled and links directly to the model entry. Translation is disabled
+   by default; when enabled, Bilingual is the default display mode (Original / Bilingual /
+   Translation). Chinese is passthrough; Korean translation is not available.
 
 ## Nemotron models
 
@@ -279,6 +313,10 @@ Download Voxen **only** from the official repository Releases page:
    original ASR text, copy, and export TXT/SRT/VTT/JSON.
 8. Add custom vocabulary terms in Settings → Vocabulary (conservative whole-word correction on
    final text only; raw ASR text/word timestamps preserved).
+9. Optional translation display can be switched between Original, Bilingual and Translation in
+   Live Transcript (when enabled) or Settings → Translation; the choice applies to the Live
+   Transcript, floating subtitles, and additive export fields. Translation never blocks or delays
+   speech recognition.
 
 ## Audio capture explanation
 
@@ -299,8 +337,8 @@ to disk) and is processed locally by Silero VAD and NeMo-Speech.cpp.
 - Main window, Quick Panel, floating subtitles, tray menu/tooltips, notifications, dialogs, and
   error messages follow the selected UI language.
 - The interface language is independent from the recognition language. Interface localization
-  never changes ASR language, and recognized transcripts stay in the spoken language — Voxen
-  provides no translation feature.
+  never changes ASR language; optional local translation is a separate, off-by-default setting
+  in Settings → Translation.
 
 ## Local processing and privacy
 
@@ -367,16 +405,21 @@ CUDA, real-time paced (English → Nemotron EN 0.6B; the other seven → Nemotro
 ## Known limitations
 
 - **Windows-only; Windows 11 x64 verified.** macOS/Linux/ARM64 not supported; Windows 10 untested.
-- **No translation** — transcripts stay in the spoken language; interface localization to zh-CN
-  does not translate speech/transcripts.
+- **Optional translation limits** — local CPU INT8 only (no CUDA translation), supports English,
+  German, Spanish, Japanese, Portuguese and French to Simplified Chinese, plus Chinese passthrough;
+  **Korean translation is not available**. Translation follows partial and final segments and
+  never blocks ASR. Model weights are not bundled; each required OPUS-MT model directory must be
+  downloaded in Model Manager (total ~80 MB per model; pivot routes reuse the shared `opus-mt-en-zh`
+  model). Missing/corrupt/uninitialized models disable the toggle and show a direct Model Manager
+  link.
 - **Multilingual limits** — manual language selection only; there is no automatic language
   detection. English (default) uses the English-only model; Simplified Chinese, Japanese, German,
   Portuguese, French, Spanish and Korean require the separately downloaded Nemotron 3.5 model
   (~707 MiB) with its license accepted. Missing models never silently fall back to English or
   another language. Simplified Chinese (`zh-CN`) is broad-coverage quality and scored lower than
   the European languages on names/rare words in the small sample; Japanese/Korean small-sample CER
-  was also relatively high. Transcripts stay in the spoken language; no translation exists. See
-  [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md) and
+  was also relatively high. Optional local translation (see above) is independent of ASR quality.
+  See [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md) and
   [validation/phase10/README.md](validation/phase10/README.md) for tested quality/performance and
   unverified items.
 - **Phase 10 manual-language validation:** real FLEURS `dev` recordings (3 per language) were
@@ -389,8 +432,7 @@ CUDA, real-time paced (English → Nemotron EN 0.6B; the other seven → Nemotro
 - **No audio disk spooling** — bounded in-memory ring buffer; overflow is reported.
 - **Parakeet inference not implemented** — registered/downloadable only.
 - **No native vocabulary biasing** — conservative final-text post-processing only.
-- **No speaker diarization, summaries, online translation, subtitle translation, or automatic
-  video playback control.**
+- **No speaker diarization, summaries, online translation, or automatic video playback control.**
 - **Overlay background blur not implemented** — transparent WebView2 does not reliably composite
   desktop backdrop blur; use background/window opacity.
 - **Protected/DRM audio** may be silent/unavailable via process loopback.
@@ -420,6 +462,11 @@ CUDA, real-time paced (English → Nemotron EN 0.6B; the other seven → Nemotro
   Verify SHA-256, remove corrupt model and re-download. For the seven non-English languages, make
   sure **Nemotron 3.5 ASR Streaming 0.6B** is installed and its license accepted; Voxen does not
   fall back to the English model or another language.
+- **Translation toggle disabled / translation missing:** Translation → open the model entry linked
+  in the prompt (Model Manager) and download/verify its required OPUS-MT model(s); they are
+  Apache-2.0 and never bundled. Korean translation is not available; Chinese passthrough needs no
+  model. If the translation runtime is reported missing, ensure the installer includes
+  `resources/translation/` (`scripts/stage-translation-runtime.ps1` in development builds).
 - **Cannot change recognition language while listening:** stop transcription first. The active
   session keeps its language and model; the new selection applies to the next session.
 - **No applications listed:** start playback in the target app; Windows audio session must be

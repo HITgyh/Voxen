@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type MouseEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -19,28 +18,26 @@ import {
   type OverlayState,
   type SubtitleSettings,
   type TranscriptEvent,
+  type TranslationDisplayMode,
+  type TranslationEvent,
 } from "../services/tauri";
 import {
-  effectiveOverlaySize,
+  captionLayout,
   hexToRgba,
   overlayTextStyle,
   verticalJustify,
 } from "../services/subtitleStyle";
+import {
+  normalizeTranslationDisplayMode,
+  segmentDisplayTexts,
+} from "../services/translation";
 import { useOverlayTranscript } from "./useOverlayTranscript";
 
 interface FrozenSnapshot {
   finals: TranscriptEvent[];
   partial: TranscriptEvent | null;
+  translations: Record<string, TranslationEvent>;
   sessionId: string | null;
-}
-
-function clampStyle(settings: SubtitleSettings, lines: number): CSSProperties {
-  return {
-    ...overlayTextStyle(settings, { clampLines: lines }),
-    margin: 0,
-    overflowWrap: "anywhere",
-    textOverflow: "ellipsis",
-  };
 }
 
 function waitingMessage(captureState: string, hasError: boolean): string {
@@ -78,7 +75,20 @@ function waitingMessage(captureState: string, hasError: boolean): string {
 export function OverlayApp() {
   const { t } = useTranslation();
   const transcript = useOverlayTranscript();
+  const captionsRef = useRef<HTMLDivElement>(null);
+  const [captionHeight, setCaptionHeight] = useState(0);
   const [settings, setSettings] = useState<SubtitleSettings | null>(null);
+  useEffect(() => {
+    const element = captionsRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setCaptionHeight(entry.contentRect.height));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [settings?.displayMode]);
+
+  const [translationEnabled, setTranslationEnabled] = useState(false);
+  const [translationDisplayMode, setTranslationDisplayMode] =
+    useState<TranslationDisplayMode>("bilingual");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [frozen, setFrozen] = useState<FrozenSnapshot | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -91,6 +101,10 @@ export function OverlayApp() {
   const applySettings = useCallback((appSettings: AppSettings) => {
     settingsRef.current = appSettings.subtitle;
     setSettings(appSettings.subtitle);
+    setTranslationEnabled(Boolean(appSettings.translationEnabled));
+    setTranslationDisplayMode(
+      normalizeTranslationDisplayMode(appSettings.subtitleDisplayMode),
+    );
     setLoadError(null);
     setInterfaceLanguage(appSettings.language);
   }, []);
@@ -158,6 +172,7 @@ export function OverlayApp() {
         return {
           finals: snapshot.finals,
           partial: snapshot.partial,
+          translations: snapshot.translations,
           sessionId: snapshot.sessionId,
         };
       });
@@ -167,6 +182,7 @@ export function OverlayApp() {
   }, [settings?.followLatest]);
 
   const view = frozen ?? transcript;
+  const effectiveDisplayMode = normalizeTranslationDisplayMode(translationDisplayMode);
 
   const scrollKey = view.partial?.revision ?? 0;
   const finalsCount = view.finals.length;
@@ -179,6 +195,7 @@ export function OverlayApp() {
     if (container) container.scrollTop = container.scrollHeight;
   }, [
     scrollKey,
+    view.translations,
     finalsCount,
     settings?.displayMode,
     settings?.autoScroll,
@@ -196,6 +213,40 @@ export function OverlayApp() {
     const limit = Math.max(1, Math.min(settings.maxLines, 12));
     return view.finals.slice(-limit);
   }, [view.finals, settings?.maxLines]);
+
+  function displayLines(segment: TranscriptEvent) {
+    return segmentDisplayTexts(
+      segment.text,
+      view.translations[segment.segmentId],
+      translationEnabled,
+      effectiveDisplayMode,
+      segment.isFinal,
+    ).lines;
+  }
+
+  function segmentLines(
+    segment: TranscriptEvent,
+    className: string,
+    limits: number[] | null,
+  ) {
+    return displayLines(segment).map((line, index) => (
+      <p
+        key={`${segment.segmentId}-${index}`}
+        className={`${className}${index > 0 ? " overlay-line--translation" : ""}`}
+        style={limits ? {
+          ...overlayTextStyle(settings!),
+          maxHeight: layout.rowHeight * limits[index],
+          fontSize: layout.fontSize,
+          lineHeight: `${layout.rowHeight}px`,
+        } : overlayTextStyle(settings!)}
+      >
+        <span>
+          {line}
+          {!segment.isFinal && index === 0 && <span className="overlay-caret" aria-hidden="true" />}
+        </span>
+      </p>
+    ));
+  }
 
   async function handleHide() {
     try {
@@ -237,22 +288,14 @@ export function OverlayApp() {
     );
   }
 
-  const size = effectiveOverlaySize(settings);
-  const hasContent = latestFinal !== null || view.partial !== null;
-  const lineHeightPx = Math.max(1, settings.fontSize * settings.lineHeight);
-  const usableHeight = Math.max(lineHeightPx, size.height - settings.padding * 2 - 16);
-  const lineBudget = Math.max(
-    1,
-    Math.min(Math.max(1, settings.maxLines), Math.floor(usableHeight / lineHeightPx)),
+  const captions = [view.partial, latestFinal, previousFinal].filter(
+    (item): item is TranscriptEvent => item !== null,
   );
-  const showPreviousNow = Boolean(previousFinal) && settings.showPrevious && lineBudget >= 5;
-  const remainingLines = Math.max(1, lineBudget - (showPreviousNow ? 1 : 0));
-  let latestLines = remainingLines;
-  let partialLines = remainingLines;
-  if (latestFinal && view.partial) {
-    partialLines = Math.max(1, Math.min(2, Math.floor(remainingLines / 2)));
-    latestLines = Math.max(1, remainingLines - partialLines);
-  }
+  const layout = captionLayout(
+    captions.map((segment) => displayLines(segment).length),
+    captionHeight,
+    settings,
+  );
 
   return (
     <div className="overlay-root">
@@ -281,34 +324,15 @@ export function OverlayApp() {
           {settings.displayMode === "captions" ? (
             <div
               className="overlay-captions"
-              style={{ justifyContent: verticalJustify(settings.verticalAlign) }}
+              ref={captionsRef}
+              style={{ justifyContent: verticalJustify(settings.verticalAlign), gap: layout.gap }}
             >
-              {showPreviousNow && previousFinal && (
-                <p
-                  className="overlay-line overlay-line--previous"
-                  style={clampStyle(settings, 1)}
-                >
-                  {previousFinal.text}
-                </p>
-              )}
-              {latestFinal && (
-                <p
-                  className="overlay-line overlay-line--latest"
-                  style={clampStyle(settings, latestLines)}
-                >
-                  {latestFinal.text}
-                </p>
-              )}
-              {view.partial && (
-                <p
-                  className="overlay-line overlay-line--partial"
-                  style={clampStyle(settings, partialLines)}
-                >
-                  {view.partial.text}
-                  <span className="overlay-caret" aria-hidden="true" />
-                </p>
-              )}
-              {!hasContent && (
+              {layout.rows.map((limits, index) => {
+                const segment = captions[index];
+                const kind = !segment.isFinal ? "partial" : segment === latestFinal ? "latest" : "previous";
+                return segmentLines(segment, "overlay-line overlay-line--" + kind, limits);
+              }).reverse()}
+              {captions.length === 0 && (
                 <p
                   className={`overlay-waiting${
                     transcript.captureError || transcript.captureState === "error"
@@ -333,22 +357,16 @@ export function OverlayApp() {
                 style={{ justifyContent: verticalJustify(settings.verticalAlign) }}
               >
                 {recentFinals.map((segment) => (
-                  <p
-                    key={segment.segmentId}
-                    className="overlay-line overlay-line--final"
-                    style={overlayTextStyle(settings)}
-                  >
-                    {segment.text}
-                  </p>
+                  <div className="overlay-transcript-segment" key={segment.segmentId}>
+                    {segmentLines(
+                      segment,
+                      "overlay-line overlay-line--final",
+                      null,
+                    )}
+                  </div>
                 ))}
                 {view.partial && (
-                  <p
-                    className="overlay-line overlay-line--partial"
-                    style={overlayTextStyle(settings)}
-                  >
-                    {view.partial.text}
-                    <span className="overlay-caret" aria-hidden="true" />
-                  </p>
+                  segmentLines(view.partial, "overlay-line overlay-line--partial", null)
                 )}
                 {recentFinals.length === 0 && !view.partial && (
                   <p

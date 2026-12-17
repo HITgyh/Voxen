@@ -575,7 +575,8 @@
       "subtitles": "字幕",
       "shortcuts": "快捷键",
       "storage": "存储",
-      "about": "关于"
+      "about": "关于",
+      "translation": "翻译"
     },
     "appearance": {
       "eyebrow": "外观"
@@ -593,7 +594,7 @@
       "title": "界面语言",
       "subtitle": "选择 Voxen 窗口、托盘菜单、对话框和通知使用的语言。",
       "label": "应用语言",
-      "hint": "仅限界面语言。不会更改识别语言，也绝不会翻译识别出的文本。",
+      "hint": "仅更改界面语言，不会改变识别语言，也不会自动翻译识别文本。",
       "applyHint": "保存后界面语言会立即切换，并同步到所有窗口、托盘和快捷面板。"
     },
     "recognition": {
@@ -602,7 +603,7 @@
       "subtitle": "选择要识别的语音语言和推理后端。手动英语使用现有英语模型；简体中文、日语、德语、葡萄牙语、法语、西班牙语和韩语使用 Nemotron 3.5。请在模型管理中下载模型。",
       "language": "识别语言",
       "english": "英语",
-      "languageHint": "模型路由是显式的：英语使用 Nemotron Speech Streaming EN 0.6B；简体中文、日语、德语、葡萄牙语、法语、西班牙语和韩语使用 Nemotron 3.5 ASR Streaming 0.6B。转录保持原始语言，不进行翻译。",
+      "languageHint": "模型路由是显式的：英语使用 Nemotron Speech Streaming EN 0.6B；简体中文、日语、德语、葡萄牙语、法语、西班牙语和韩语使用 Nemotron 3.5 ASR Streaming 0.6B。转录保持所说语言；可选本地翻译位于“设置 → 翻译”。",
       "model": "ASR 模型",
       "auto": "自动 — {name}",
       "modelHint": "路由模型由识别语言决定。请在模型管理中下载、校验、加载或删除模型。",
@@ -798,7 +799,7 @@
       "settingsDir": "设置目录",
       "dataDir": "数据目录",
       "localDb": "本地数据库",
-      "notice": "Voxen 在此电脑上执行语音识别和转录存储。不包含云同步、远程转录、通用语言模型、在线翻译或说话人分离。音频捕获绝不会回退到麦克风或系统输出回环。第三方组件与许可信息见 THIRD_PARTY_NOTICES.md。"
+      "notice": "Voxen 在本机执行语音识别、可选本地翻译和转录存储。没有云同步、远程转录、通用语言模型、在线翻译或说话人分离。音频捕获不会回退到麦克风或系统全局回环。第三方组件和许可证列于 THIRD_PARTY_NOTICES.md。"
     }
   },
   "models": {
@@ -874,7 +875,11 @@
     "stopRemoveTitle": "删除模型文件前请先停止转录。",
     "acceptFirstTitle": "请先接受许可协议再下载",
     "activeForLanguage": "当前使用",
-    "activeForLanguageHint": "由当前识别语言自动选择。"
+    "activeForLanguageHint": "由当前识别语言自动选择。",
+    "corrupt": "已损坏",
+    "translationSupported": "原生翻译",
+    "corruptNotice": "该模型目录未通过文件或分词器校验。请在模型管理器中删除后重新下载。",
+    "translationSizeMismatchNotice": "翻译模型目录不完整或大小不符（预期 {size}）。请在模型管理器中删除后重新下载。"
   },
   "vocab": {
     "eyebrow": "词汇",
@@ -1313,5 +1318,32 @@
     "appliesNextSession": "从下一次转录会话开始生效。",
     "recordingLock": "请先停止转录再更改识别语言。当前会话保持原语言。",
     "missingModel": "{language} 所需的模型（{model}）尚未安装或未接受许可协议。请打开模型管理下载或接受许可；Voxen 不会静默回退到其他模型。"
+  },
+  "translation": {
+    "toggle": "翻译",
+    "toggleHint": "可选本地翻译：将已确认的实时字幕翻译为简体中文（英语/日语/德语/葡萄牙语/法语/西班牙语）。不会延迟语音识别。",
+    "displayMode": "字幕显示模式",
+    "modeOriginal": "原文",
+    "modeBilingual": "双语",
+    "modeTranslation": "译文",
+    "displayModeHint": "启用翻译后生效。始终保留原始转录文本。",
+    "settingsTitle": "可选的本地翻译",
+    "settingsSubtitle": "使用本地 OPUS-MT 模型在 CPU 上将已确认的实时转录片段翻译为简体中文。翻译默认关闭，且永远不会阻塞语音识别。",
+    "settingsToggleDesc": "为所选识别语言启用本地翻译。必须先下载并验证所需模型。",
+    "settingsNotice": "翻译使用 CTranslate2 CPU INT8 在四个线程上本地运行。中文源文本原样直通；不提供韩语翻译。模型权重需在模型管理器中单独下载，不会随 Voxen 安装包分发。",
+    "unavailableHint": "在所需模型下载、验证并初始化完成之前，所选识别语言无法使用翻译。",
+    "languageNotAvailable": "{language} 不支持翻译。不支持韩语翻译；语音识别仍可正常使用。",
+    "missingModels": "所需的翻译模型尚未就绪：{models}。请在模型管理器中下载或验证。",
+    "openModelEntry": "打开 {model}",
+    "openModelManager": "打开模型管理器",
+    "notAvailable": "不可用",
+    "ready": "就绪",
+    "unavailable": "需要模型",
+    "passthroughHint": "中文直通（不加载模型）",
+    "routeFor": "{language} 的翻译路线",
+    "backend": "后端",
+    "runtime": "运行时",
+    "requiredModels": "所需模型：",
+    "segmentFailed": "该片段翻译失败，已显示原文。"
   }
 }

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
 import { Icon } from "../../components/Icon";
+import { SegmentedControl } from "../../components/SegmentedControl";
 import { StatusPill, type PillTone } from "../../components/StatusPill";
+import { Toggle } from "../../components/Toggle";
 import { useAsrEngine } from "../../hooks/useAsrEngine";
 import { captureErrorToAppError, useLiveCapture } from "../../hooks/useLiveCapture";
 import { friendlyApplicationName } from "../../services/applicationNames";
@@ -24,9 +26,16 @@ import {
   routedModelForSettings,
 } from "../../services/recognitionLanguages";
 import {
+  segmentDisplayTexts,
+  isTranslationToggleDisabled,
+  normalizeTranslationDisplayMode,
+  translationRouteForLanguage,
+} from "../../services/translation";
+import {
   openSettingsSection,
   toAppError,
   type CaptureState,
+  type TranslationDisplayMode,
 } from "../../services/tauri";
 import { useAppStore } from "../../stores/AppStore";
 import { sessionStatusPresentation } from "../history/sessionStatus";
@@ -76,11 +85,12 @@ function captureStatePresentation(
 export function LivePage() {
   const { t } = useTranslation();
   const store = useAppStore();
-  const { settings, models } = store;
+  const { settings, models, translationStatus } = store;
   const streamContainerRef = useRef<HTMLDivElement | null>(null);
   const sourcePickerRef = useRef<HTMLDivElement | null>(null);
   const [overlayActionError, setOverlayActionError] = useState<string | null>(null);
   const [languageError, setLanguageError] = useState<string | null>(null);
+  const [translationError, setTranslationError] = useState<string | null>(null);
 
   const selectedModel = routedModelForSettings(models, settings?.recognitionLanguage);
 
@@ -117,7 +127,7 @@ export function LivePage() {
     if (container) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [engine.transcript.partial?.revision, engine.transcript.finals.length]);
+  }, [engine.transcript.partial?.revision, engine.transcript.finals.length, engine.transcript.translations]);
 
   useEffect(() => {
     if (capture.error) return;
@@ -247,11 +257,35 @@ export function LivePage() {
     }
   }
 
-  async function openModelSettings() {
+  async function openModelSettings(modelId?: string) {
     try {
-      await openSettingsSection("models");
+      await openSettingsSection("models", modelId);
     } catch (cause) {
       setOverlayActionError(toAppError(cause).message);
+    }
+  }
+
+  async function handleTranslationToggle(enabled: boolean) {
+    if (!settings) return;
+    setTranslationError(null);
+    if (enabled && !translationStatus?.available) {
+      setTranslationError(t("translation.unavailableHint"));
+      return;
+    }
+    try {
+      await store.saveSettings({ ...settings, translationEnabled: enabled });
+    } catch (cause) {
+      setTranslationError(toAppError(cause).message);
+    }
+  }
+
+  async function handleTranslationDisplayModeChange(mode: TranslationDisplayMode) {
+    if (!settings) return;
+    setTranslationError(null);
+    try {
+      await store.saveSettings({ ...settings, subtitleDisplayMode: mode });
+    } catch (cause) {
+      setTranslationError(toAppError(cause).message);
     }
   }
 
@@ -317,6 +351,20 @@ export function LivePage() {
     engine.transcript.finals.length > 0 || engine.transcript.partial !== null;
   const friendlyActiveName = sourceLabel || t("live.transcriptPlaceholderApp");
   const recognitionLanguage = normalizeRecognitionLanguage(settings.recognitionLanguage);
+  const translationRoute = translationRouteForLanguage(recognitionLanguage);
+  const translationEnabled = Boolean(settings.translationEnabled);
+  const translationAvailable = Boolean(translationStatus?.available);
+  const translationToggleDisabled = isTranslationToggleDisabled(
+    translationEnabled,
+    translationAvailable,
+  );
+  const missingTranslationModels = [
+    ...(translationStatus?.missingModels ?? []),
+    ...(translationStatus?.corruptModels ?? []),
+  ];
+  const translationDisplayMode = normalizeTranslationDisplayMode(
+    settings.subtitleDisplayMode,
+  );
 
   return (
     <div className="live-page live-page--simple">
@@ -546,6 +594,60 @@ export function LivePage() {
             </Button>
           </div>
         )}
+        {!translationRoute.supported && (
+          <div className="notice notice--soft compact-notice" role="status">
+            <Icon name="alert" size={15} />
+            <span>
+              {t("translation.languageNotAvailable", {
+                language: recognitionLanguageDisplayName(recognitionLanguage, t),
+              })}
+            </span>
+          </div>
+        )}
+        {translationRoute.supported &&
+          !translationRoute.passthrough &&
+          translationStatus &&
+          !translationAvailable && (
+            <div className="notice notice--soft compact-notice" role="status">
+              <Icon name="alert" size={15} />
+              <span>
+                {missingTranslationModels.length > 0
+                  ? t("translation.missingModels", {
+                      models: missingTranslationModels.join(", "),
+                    })
+                  : (translationStatus.lastError?.message ??
+                    t("translation.unavailableHint"))}
+              </span>
+              {missingTranslationModels.map((modelId) => (
+                <button
+                  key={modelId}
+                  type="button"
+                  className="link-button"
+                  onClick={() => void openModelSettings(modelId)}
+                >
+                  {t("translation.openModelEntry", { model: modelId })}
+                </button>
+              ))}
+              {missingTranslationModels.length === 0 && (
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => void openModelSettings()}
+                >
+                  {t("live.simple.openModelManager")}
+                </button>
+              )}
+            </div>
+          )}
+        {translationError && (
+          <div className="notice notice--danger compact-notice" role="alert">
+            <Icon name="alert" size={15} />
+            <span>{translationError}</span>
+            <Button size="sm" variant="ghost" onClick={() => setTranslationError(null)}>
+              {t("common.dismiss")}
+            </Button>
+          </div>
+        )}
         {overlayActionError && (
           <div className="notice notice--danger compact-notice" role="alert">
             <Icon name="alert" size={15} />
@@ -634,6 +736,32 @@ export function LivePage() {
                 ? t("recognitionLanguage.recordingLock")
                 : t("recognitionLanguage.appliesNextSession")}
             </span>
+            <div className="live-translation-controls">
+              <Toggle
+                label={t("translation.toggle")}
+                description={t("translation.toggleHint")}
+                checked={translationEnabled}
+                disabled={translationToggleDisabled}
+                onChange={(enabled) => void handleTranslationToggle(enabled)}
+              />
+              {translationEnabled && (
+                <div className="live-translation-mode">
+                  <span className="field__label">{t("translation.displayMode")}</span>
+                  <SegmentedControl<TranslationDisplayMode>
+                    ariaLabel={t("translation.displayMode")}
+                    value={translationDisplayMode}
+                    onChange={(mode) =>
+                      void handleTranslationDisplayModeChange(mode)
+                    }
+                    options={[
+                      { value: "original", label: t("translation.modeOriginal") },
+                      { value: "bilingual", label: t("translation.modeBilingual") },
+                      { value: "translation", label: t("translation.modeTranslation") },
+                    ]}
+                  />
+                </div>
+              )}
+            </div>
             <div className="transcript-card__legend">
               <span className="legend-item">
                 <span className="legend-swatch legend-swatch--partial" />
@@ -651,18 +779,44 @@ export function LivePage() {
           <div className="transcript-stage__glow" aria-hidden="true" />
           {transcriptHasContent ? (
             <div className="transcript-stream" ref={streamContainerRef}>
-              {engine.transcript.finals.map((event) => (
-                <article
-                  key={event.segmentId}
-                  className="transcript-segment transcript-segment--final"
-                >
-                  <div className="transcript-segment__meta">
-                    <StatusPill tone="good">{t("dashboard.confirmed")}</StatusPill>
-                    <span>{formatSegmentRange(event.startMs, event.endMs)}</span>
-                  </div>
-                  <p className="transcript-segment__text">{event.text}</p>
-                </article>
-              ))}
+              {engine.transcript.finals.map((event) => {
+                const translationEvent = engine.transcript.translations[event.segmentId];
+                const displayed = segmentDisplayTexts(
+                  event.text,
+                  translationEvent,
+                  translationEnabled,
+                  translationDisplayMode,
+                  true,
+                );
+                return (
+                  <article
+                    key={event.segmentId}
+                    className="transcript-segment transcript-segment--final"
+                  >
+                    <div className="transcript-segment__meta">
+                      <StatusPill tone="good">{t("dashboard.confirmed")}</StatusPill>
+                      <span>{formatSegmentRange(event.startMs, event.endMs)}</span>
+                    </div>
+                    {displayed.lines.map((line, index) => (
+                      <p
+                        key={index}
+                        className={
+                          index === 0
+                            ? "transcript-segment__text"
+                            : "transcript-segment__text transcript-segment__translation"
+                        }
+                      >
+                        {line}
+                      </p>
+                    ))}
+                    {translationEnabled && translationEvent?.status === "failed" && (
+                      <span className="live-translation-failed">
+                        {t("translation.segmentFailed")}
+                      </span>
+                    )}
+                  </article>
+                );
+              })}
               {engine.transcript.partial && (
                 <article className="transcript-segment transcript-segment--partial">
                   <div className="transcript-segment__meta">
@@ -674,10 +828,18 @@ export function LivePage() {
                       )}
                     </span>
                   </div>
-                  <p className="transcript-segment__text">
-                    {engine.transcript.partial.text}
-                    <span className="transcript-caret" aria-hidden="true" />
-                  </p>
+                  {segmentDisplayTexts(
+                    engine.transcript.partial.text,
+                    engine.transcript.translations[engine.transcript.partial.segmentId],
+                    translationEnabled,
+                    translationDisplayMode,
+                    false,
+                  ).lines.map((line, index) => (
+                    <p key={index} className={index === 0 ? "transcript-segment__text" : "transcript-segment__text transcript-segment__translation"}>
+                      {line}
+                      {index === 0 && <span className="transcript-caret" aria-hidden="true" />}
+                    </p>
+                  ))}
                 </article>
               )}
             </div>

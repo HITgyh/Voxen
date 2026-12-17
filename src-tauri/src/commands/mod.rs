@@ -7,4 +7,5 @@ pub mod overlay;
 pub mod settings;
 pub mod storage;
 pub mod system;
+pub mod translation;
 pub mod vocabulary;

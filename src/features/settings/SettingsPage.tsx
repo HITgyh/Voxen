@@ -19,6 +19,11 @@ import {
   routedModelForSettings,
 } from "../../services/recognitionLanguages";
 import {
+  isTranslationToggleDisabled,
+  normalizeTranslationDisplayMode,
+  translationRouteForLanguage,
+} from "../../services/translation";
+import {
   toAppError,
   type AppError,
   type AppSettings,
@@ -28,6 +33,7 @@ import {
   type SubtitleTextAlign,
   type SubtitleVerticalAlign,
   type ThemePreference,
+  type TranslationDisplayMode,
 } from "../../services/tauri";
 import i18n, { normalizeLanguage, type AppLanguage } from "../../i18n";
 import { useAppStore } from "../../stores/AppStore";
@@ -46,6 +52,7 @@ const SECTIONS = [
   { id: "general", labelKey: "settings.section.general" },
   { id: "audio", labelKey: "settings.section.audio" },
   { id: "recognition", labelKey: "settings.section.recognition" },
+  { id: "translation", labelKey: "settings.section.translation" },
   { id: "models", labelKey: "settings.section.models" },
   { id: "vocabulary", labelKey: "settings.section.vocabulary" },
   { id: "subtitles", labelKey: "settings.section.subtitles" },
@@ -59,13 +66,15 @@ type SettingsSection = (typeof SECTIONS)[number]["id"];
 export function SettingsPage() {
   const { t } = useTranslation();
   const store = useAppStore();
-  const { settings, models, appInfo, storageInfo, backendStatus } = store;
+  const { settings, models, appInfo, storageInfo, backendStatus, translationStatus } =
+    store;
   const [draft, setDraft] = useState<AppSettings | null>(settings);
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [openingFolder, setOpeningFolder] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const [section, setSection] = useState<SettingsSection>("general");
+  const [focusModelId, setFocusModelId] = useState<string | null>(null);
 
   useEffect(() => {
     // External updates (overlay controls/shortcuts, main-window geometry,
@@ -79,6 +88,8 @@ export function SettingsPage() {
         recognitionLanguage: settings.recognitionLanguage,
         subtitle: settings.subtitle,
         window: settings.window,
+        translationEnabled: settings.translationEnabled,
+        subtitleDisplayMode: settings.subtitleDisplayMode,
         startup: { ...prev.startup, startWithWindows: settings.startup.startWithWindows },
       };
     });
@@ -87,6 +98,7 @@ export function SettingsPage() {
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | null = null;
+    let unlistenModel: (() => void) | null = null;
     void listen<string>("navigate-settings-section", (message) => {
       if (disposed) return;
       if (SECTIONS.some((item) => item.id === message.payload)) {
@@ -96,9 +108,17 @@ export function SettingsPage() {
       if (disposed) stop();
       else unlisten = stop;
     });
+    void listen<string>("navigate-model-entry", (message) => {
+      if (disposed) return;
+      setFocusModelId(message.payload);
+    }).then((stop) => {
+      if (disposed) stop();
+      else unlistenModel = stop;
+    });
     return () => {
       disposed = true;
       if (unlisten) unlisten();
+      if (unlistenModel) unlistenModel();
     };
   }, []);
 
@@ -394,7 +414,145 @@ export function SettingsPage() {
           </SectionCard>
           )}
 
-          {section === "models" && <ModelManagerSection />}
+          {section === "translation" && (() => {
+            const route = translationRouteForLanguage(draft.recognitionLanguage);
+            const available = Boolean(translationStatus?.available);
+            const toggleDisabled = isTranslationToggleDisabled(
+              draft.translationEnabled,
+              available,
+            );
+            const missingModels = [
+              ...(translationStatus?.missingModels ?? []),
+              ...(translationStatus?.corruptModels ?? []),
+            ];
+            return (
+              <SectionCard
+                eyebrow={t("settings.section.translation")}
+                title={t("translation.settingsTitle")}
+                subtitle={t("translation.settingsSubtitle")}
+              >
+                <Toggle
+                  label={t("translation.toggle")}
+                  description={t("translation.settingsToggleDesc")}
+                  checked={draft.translationEnabled}
+                  disabled={toggleDisabled}
+                  onChange={(translationEnabled) => patch({ translationEnabled })}
+                />
+                <div className="field">
+                  <span className="field__label">{t("translation.displayMode")}</span>
+                  <SegmentedControl<TranslationDisplayMode>
+                    ariaLabel={t("translation.displayMode")}
+                    value={normalizeTranslationDisplayMode(draft.subtitleDisplayMode)}
+                    onChange={(subtitleDisplayMode) => patch({ subtitleDisplayMode })}
+                    options={[
+                      { value: "original", label: t("translation.modeOriginal") },
+                      { value: "bilingual", label: t("translation.modeBilingual") },
+                      { value: "translation", label: t("translation.modeTranslation") },
+                    ]}
+                  />
+                  <span className="field__hint">{t("translation.displayModeHint")}</span>
+                </div>
+
+                <div className="model-summary">
+                  <div className="model-summary__head">
+                    <div>
+                      <div className="model-summary__name">
+                        {t("translation.routeFor", {
+                          language: t(`recognitionLanguage.${normalizeRecognitionLanguage(draft.recognitionLanguage)}`),
+                        })}
+                      </div>
+                      <div className="model-summary__meta">
+                        {route.supported ? route.label : t("translation.notAvailable")}
+                        {route.passthrough ? ` · ${t("translation.passthroughHint")}` : ""}
+                      </div>
+                    </div>
+                    <StatusPill tone={available ? "good" : route.supported ? "warn" : "muted"}>
+                      {available
+                        ? t("translation.ready")
+                        : route.supported
+                          ? t("translation.unavailable")
+                          : t("translation.notAvailable")}
+                    </StatusPill>
+                  </div>
+                  <div className="model-summary__stats">
+                    <span>
+                      <strong>{t("translation.backend")}</strong> CPU INT8 · 4 threads
+                    </span>
+                    {translationStatus?.runtimeVersion && (
+                      <span>
+                        <strong>{t("translation.runtime")}</strong>{" "}
+                        {translationStatus.runtimeVersion}
+                      </span>
+                    )}
+                  </div>
+                  {!route.supported && (
+                    <p className="model-summary__notes">
+                      {t("translation.languageNotAvailable", {
+                        language: t(`recognitionLanguage.${normalizeRecognitionLanguage(draft.recognitionLanguage)}`),
+                      })}
+                    </p>
+                  )}
+                  {route.supported && !route.passthrough && !available && (
+                    <>
+                      <p className="model-summary__notes">
+                        {missingModels.length > 0
+                          ? t("translation.missingModels", {
+                              models: missingModels.join(", "),
+                            })
+                          : (translationStatus?.lastError?.message ??
+                            t("translation.unavailableHint"))}
+                      </p>
+                      {missingModels.length > 0 && (
+                        <div className="inline-actions">
+                          {missingModels.map((modelId) => (
+                            <Button
+                              key={modelId}
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => {
+                                setFocusModelId(modelId);
+                                setSection("models");
+                              }}
+                            >
+                              {t("translation.openModelEntry", { model: modelId })}
+                            </Button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {route.supported && !route.passthrough && route.modelIds.length > 0 && (
+                    <p className="model-summary__notes">
+                      {t("translation.requiredModels")}{" "}
+                      {route.modelIds.join(", ")}
+                    </p>
+                  )}
+                </div>
+
+                <div className="inline-actions">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setFocusModelId(route.modelIds[0] ?? null);
+                      setSection("models");
+                    }}
+                  >
+                    {t("translation.openModelManager")}
+                  </Button>
+                </div>
+
+                <div className="notice notice--soft">
+                  <Icon name="shield" size={15} />
+                  <span>{t("translation.settingsNotice")}</span>
+                </div>
+              </SectionCard>
+            );
+          })()}
+
+          {section === "models" && (
+            <ModelManagerSection focusModelId={focusModelId} />
+          )}
 
           {section === "vocabulary" && (
             <VocabularySection
@@ -714,7 +872,7 @@ export function SettingsPage() {
                           max={96}
                           value={subtitle.fontSize}
                           onChange={(event) =>
-                            patchSubtitle({ fontSize: Number(event.target.value) || 30 })
+                            patchSubtitle({ fontSize: Number(event.target.value) || 18 })
                           }
                           aria-label={t("settings.overlay.fontSizeAria")}
                         />

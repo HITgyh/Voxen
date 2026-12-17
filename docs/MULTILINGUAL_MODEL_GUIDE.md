@@ -5,10 +5,11 @@ Runtime: NeMo-Speech.cpp **v0.3.1** (unchanged)
 Recognition languages: English, Simplified Chinese, Japanese, German, Portuguese,
 French, Spanish, Korean — **manual selection only**
 
-Voxen transcribes speech in the manually selected language. It does **not**
-translate transcripts, does **not** perform automatic language detection, and
-does not use cloud ASR, a general-purpose LLM, online translation, diarization,
-or automatic video playback control.
+Voxen transcribes speech in the manually selected language and does **not**
+perform automatic language detection. It does not use cloud ASR, a general-purpose LLM,
+online translation, diarization, or automatic video playback control. Optional local
+translation to Simplified Chinese is independent of ASR, disabled by default, and
+documented below and in [releases/v0.3.0.md](releases/v0.3.0.md).
 
 ## 1. Models
 
@@ -38,12 +39,33 @@ before downloading.
 
 English-only users do **not** need to download the multilingual model.
 
+### Optional OPUS-MT translation models
+
+The optional local translation feature uses six Apache-2.0 Helsinki-NLP OPUS-MT models,
+converted to CTranslate2 INT8 and registered separately in the same Model Manager
+(downloaded individually, verified per file with SHA-256, never bundled):
+
+| Model ID | Route / use |
+|---|---|
+| `opus-mt-en-zh` | English → Simplified Chinese; shared stage 2 for all pivot routes |
+| `opus-mt-de-ZH` | German → Simplified Chinese |
+| `opus-tatoeba-es-zh` | Spanish → Simplified Chinese |
+| `opus-mt-ja-en` | Japanese → English stage 1 |
+| `opus-mt-ROMANCE-en` | Portuguese → English stage 1 |
+| `opus-mt-fr-en` | French → English stage 1 |
+
+Korean translation is not available. Simplified Chinese source text bypasses translation
+without loading a model. Models are stored under `%LOCALAPPDATA%\VoxenTranslationModels`
+(or `VOXEN_TRANSLATION_MODELS_DIR` in development) and existing verified files are never
+overwritten.
+
 ## 2. Recognition language and model routing
 
 Recognition language is a manually selected setting, separate from the
 interface language (`en-US` / `zh-CN`). Setting the UI to Chinese does not change
 the language Voxen listens for, and changing the recognition language does not
-translate or rewrite transcript text.
+translate or rewrite transcript text; optional local translation is a separate
+off-by-default setting.
 
 | Recognition language setting | UI example (en-US / zh-CN) | Runtime prompt | Routed model |
 |---|---|---|---|
@@ -91,8 +113,8 @@ Automatic language detection is not a Voxen feature:
   model's default) to the runtime; it never requests automatic detection.
 - Voxen does not display detected/unknown-language status and does not populate
   or export detected-language metadata for new sessions.
-- If you are unsure which language is spoken, choose it manually; transcripts
-  remain in the spoken language and are never translated.
+- If you are unsure which language is spoken, choose it manually; ASR output
+  remains in the spoken language. Optional local translation is off by default.
 
 ## 4. Downloading and managing models
 
@@ -125,13 +147,17 @@ Each new session stores:
 - `recognition_language` (`recognitionLanguage` in JSON): the manually selected
   language (`en`, `zh-CN`, `ja`, `de`, `pt`, `fr`, `es`, or `ko`)
 
-The SQLite schema remains v4. The legacy nullable `detected_language` database
-column is preserved for backward compatibility with historical rows, but Voxen
-no longer populates it for new sessions, does not display it, and does not
-export it. Existing historical sessions remain intact. TXT exports include a
-`Recognition language` metadata line; JSON exports include `recognitionLanguage`
-and `modelId` under `session`; SRT/VTT remain Unicode-safe. There is no
-translation field or translation feature.
+The SQLite schema is v5: Phase 10 added the manual recognition-language columns
+(Phase 10 validation ran on schema v4), and Phase T2 adds an additive nullable
+`translated_text` column on `transcript_segments` keyed to the existing segment
+id. The legacy nullable `detected_language` database column is preserved for
+backward compatibility with historical rows, but Voxen no longer populates it for
+new sessions, does not display it, and does not export it. Existing historical
+sessions remain intact and readable. TXT exports include a `Recognition language`
+metadata line; JSON exports include `recognitionLanguage` and `modelId` under
+`session`; SRT/VTT remain Unicode-safe. When optional translation is disabled,
+exports are unchanged and contain no translation fields; when enabled, translated
+text is added without replacing original text.
 
 ## 6. Quality and performance
 
@@ -194,7 +220,9 @@ recognition errors on names/rare words.
 
 ## 7. Limitations
 
-- Recognized text stays in the spoken language; no translation is provided.
+- Optional local translation is CPU INT8 only, supports the six routes listed above
+  plus Chinese passthrough, and does not support Korean; see
+  [releases/v0.3.0.md](releases/v0.3.0.md).
 - Manual language selection only; there is no automatic language detection.
 - Voxen exposes eight languages from the model's 40-locale tokenizer support.
 - Simplified Chinese is broad-coverage quality (lower benchmark accuracy).

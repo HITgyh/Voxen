@@ -83,6 +83,11 @@ enum PersistCommand {
     FinalSegment {
         event: TranscriptEvent,
     },
+    TranslationResult {
+        session_id: String,
+        segment_id: String,
+        translated_text: String,
+    },
     Finalize {
         session_id: String,
         status: SessionStatus,
@@ -212,6 +217,31 @@ impl SessionManager {
                 &event.session_id,
                 "The persistence worker is unavailable; a final segment was not saved.",
             ),
+        }
+    }
+
+    /// Non-blocking enqueue of an optional translated segment association.
+    /// Translation results never block the ASR/translation path on SQLite.
+    pub fn on_translated_segment(&self, session_id: &str, segment_id: &str, translated_text: &str) {
+        if translated_text.trim().is_empty() {
+            return;
+        }
+        let command = PersistCommand::TranslationResult {
+            session_id: session_id.to_string(),
+            segment_id: segment_id.to_string(),
+            translated_text: translated_text.to_string(),
+        };
+        let result = {
+            let sender = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+            sender.try_send(command)
+        };
+        match result {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {
+                eprintln!(
+                    "[voxen] translation persistence queue unavailable; translated text for segment {segment_id} was not saved"
+                );
+            }
         }
     }
 
@@ -370,6 +400,17 @@ fn run_worker(
                 Ok(None) => {}
                 Err(error) => publish_error(&sink, &snapshot, &event.session_id, &error),
             },
+            PersistCommand::TranslationResult {
+                session_id,
+                segment_id,
+                translated_text,
+            } => {
+                if let Err(error) =
+                    db.update_segment_translation(&session_id, &segment_id, &translated_text)
+                {
+                    eprintln!("[voxen] failed to persist translated segment {segment_id}: {error}");
+                }
+            }
             PersistCommand::Finalize {
                 session_id,
                 status,
@@ -446,6 +487,7 @@ pub struct PersistingEventSink {
     inner: SharedEventSink,
     sessions: Arc<SessionManager>,
     vocabulary: Option<Arc<RwLock<crate::vocabulary::VocabularyRuntime>>>,
+    translation: Option<Arc<crate::translation::TranslationManager>>,
 }
 
 impl PersistingEventSink {
@@ -456,9 +498,11 @@ impl PersistingEventSink {
             inner,
             sessions,
             vocabulary: None,
+            translation: None,
         }
     }
 
+    #[cfg(test)]
     pub fn new_with_vocabulary(
         inner: SharedEventSink,
         sessions: Arc<SessionManager>,
@@ -468,6 +512,21 @@ impl PersistingEventSink {
             inner,
             sessions,
             vocabulary: Some(vocabulary),
+            translation: None,
+        }
+    }
+
+    pub fn new_with_runtime(
+        inner: SharedEventSink,
+        sessions: Arc<SessionManager>,
+        vocabulary: Arc<RwLock<crate::vocabulary::VocabularyRuntime>>,
+        translation: Arc<crate::translation::TranslationManager>,
+    ) -> Self {
+        Self {
+            inner,
+            sessions,
+            vocabulary: Some(vocabulary),
+            translation: Some(translation),
         }
     }
 }
@@ -496,6 +555,9 @@ impl EventSink for PersistingEventSink {
         self.inner
             .transcript(corrected_event.as_ref().unwrap_or(event));
         self.sessions.on_transcript_event(event);
+        if let Some(translation) = self.translation.as_ref() {
+            translation.submit(corrected_event.as_ref().unwrap_or(event));
+        }
     }
 
     fn asr_metrics(&self, metrics: &AsrMetrics) {
@@ -524,6 +586,10 @@ impl EventSink for PersistingEventSink {
 
     fn session_event(&self, event: &SessionEvent) {
         self.inner.session_event(event);
+    }
+
+    fn translation(&self, event: &crate::translation::TranslationEvent) {
+        self.inner.translation(event);
     }
 }
 
@@ -804,5 +870,52 @@ mod tests {
             .expect("finalize 2");
         let emitted = recording.transcripts.lock().unwrap().clone();
         assert_eq!(emitted.last().expect("last").text, "another transformer");
+    }
+
+    #[test]
+    fn translated_segment_is_persisted_by_id_without_replacing_original_text() {
+        let dir = tempdir().expect("tempdir");
+        let paths = test_paths(&dir);
+        paths.ensure_directories().expect("dirs");
+        let sink = Arc::new(RecordingEventSink::new());
+        let shared: SharedEventSink = Arc::clone(&sink) as SharedEventSink;
+        let manager = Arc::new(SessionManager::new(&paths, shared).expect("manager"));
+        manager
+            .create_session(record("tx-session"))
+            .expect("create");
+        manager.mark_recording("tx-session").expect("recording");
+
+        manager.on_transcript_event(&final_event(
+            "tx-session",
+            "seg-tx-1",
+            0,
+            "The model runs locally.",
+        ));
+        manager.on_translated_segment("tx-session", "seg-tx-1", "模型在本地运行。");
+        // Unknown segment ids are ignored without affecting persistence.
+        manager.on_translated_segment("tx-session", "missing-seg", "忽略");
+        manager.on_translated_segment("not-active", "seg-tx-1", "错误会话");
+        manager
+            .finalize_session("tx-session", SessionStatus::Completed, 25_000)
+            .expect("finalize");
+
+        let db = Database::open(&paths.database_file).expect("db");
+        let detail = db.get_session_detail("tx-session").expect("detail");
+        assert_eq!(detail.segments.len(), 1);
+        assert_eq!(detail.segments[0].text, "The model runs locally.");
+        assert_eq!(detail.segments[0].raw_text, "The model runs locally.");
+        assert_eq!(
+            detail.segments[0].translated_text.as_deref(),
+            Some("模型在本地运行。")
+        );
+        // A duplicate translation result is safe and keeps original text intact.
+        manager.on_translated_segment("tx-session", "seg-tx-1", "模型在本地运行。");
+        manager.on_translated_segment("tx-session", "seg-tx-1", "");
+        thread::sleep(Duration::from_millis(50));
+        let after = db.get_session_detail("tx-session").expect("detail after");
+        assert_eq!(
+            after.segments[0].translated_text.as_deref(),
+            Some("模型在本地运行。")
+        );
     }
 }

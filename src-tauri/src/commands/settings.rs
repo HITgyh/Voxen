@@ -45,9 +45,24 @@ pub fn save_settings(
     settings.window = current.window;
     settings.startup.start_with_windows = current.startup.start_with_windows;
 
+    // Translation can only be enabled after the required model files for the
+    // selected recognition language are verified and initialized. Chinese
+    // passthrough requires no model; Korean has no translation route.
+    if settings.translation_enabled {
+        state
+            .translation
+            .validate_route_ready(&settings.recognition_language)?;
+        state
+            .translation
+            .prepare_route(&settings.recognition_language)?;
+    }
+
     let previous_language = current.language.clone();
     let saved = state.modify_settings(move |current| *current = settings)?;
     state.refresh_vocabulary_runtime();
+    state
+        .translation
+        .configure(saved.translation_enabled, &saved.recognition_language);
     crate::overlay::notify_settings_changed(&app, &saved);
     app.apply_interface_language(&previous_language, &saved);
     let _ = app.emit("app-settings", &saved);
@@ -73,6 +88,9 @@ pub fn reset_settings(app: AppHandle, state: State<'_, AppState>) -> Result<AppS
     let previous_language = current_settings.language;
     let saved = state.modify_settings(|current| *current = AppSettings::default())?;
     state.refresh_vocabulary_runtime();
+    state
+        .translation
+        .configure(saved.translation_enabled, &saved.recognition_language);
     crate::overlay::notify_settings_changed(&app, &saved);
     app.apply_interface_language(&previous_language, &saved);
     let _ = app.emit("app-settings", &saved);
@@ -105,10 +123,14 @@ pub(crate) fn recognition_language_change_blocked(
 /// Navigate the main window to a specific Settings section (used by the
 /// simplified workflow and diagnostics links).
 #[tauri::command]
-pub fn open_settings_section(app: AppHandle, section: String) -> Result<(), AppError> {
+pub fn open_settings_section(
+    app: AppHandle,
+    section: String,
+    model_id: Option<String>,
+) -> Result<(), AppError> {
     let section = match section.trim() {
         "general" | "audio" | "recognition" | "models" | "vocabulary" | "subtitles"
-        | "shortcuts" | "storage" | "about" => section.trim().to_string(),
+        | "shortcuts" | "storage" | "about" | "translation" => section.trim().to_string(),
         _ => "general".to_string(),
     };
     crate::actions::show_main_window(&app)?;
@@ -117,6 +139,9 @@ pub fn open_settings_section(app: AppHandle, section: String) -> Result<(), AppE
             AppError::new("window_error", format!("Could not open settings: {error}"))
         })?;
     let _ = app.emit_to(MAIN_LABEL, "navigate-settings-section", section);
+    if let Some(model_id) = model_id.filter(|id| !id.trim().is_empty()) {
+        let _ = app.emit_to(MAIN_LABEL, "navigate-model-entry", model_id);
+    }
     Ok(())
 }
 

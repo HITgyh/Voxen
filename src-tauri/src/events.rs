@@ -8,6 +8,7 @@ use crate::audio::capture::{CaptureMetrics, CaptureStatus};
 use crate::models::download::ModelDownloadEvent;
 use crate::sessions::SessionEvent;
 use crate::transcript::TranscriptEvent;
+use crate::translation::TranslationEvent;
 
 /// Event sink abstraction so the ASR worker and model downloader can run headlessly in
 /// tests/validation without a Tauri runtime, while production emits Tauri events.
@@ -21,6 +22,8 @@ pub trait EventSink: Send + Sync {
     fn capture_metrics(&self, metrics: &CaptureMetrics);
     fn live_asr_metrics(&self, metrics: &LiveAsrMetrics);
     fn session_event(&self, event: &SessionEvent);
+    /// Optional translation result associated with one finalized segment.
+    fn translation(&self, _event: &TranslationEvent) {}
 }
 
 /// Production sink: emits Tauri events consumed by the React frontend.
@@ -76,6 +79,10 @@ impl EventSink for TauriEventSink {
     fn session_event(&self, event: &SessionEvent) {
         emit(&self.app, "session-event", event);
     }
+
+    fn translation(&self, event: &TranslationEvent) {
+        emit(&self.app, "translation-event", event);
+    }
 }
 
 pub struct NoopEventSink;
@@ -105,6 +112,7 @@ pub struct RecordingEventSink {
     pub capture_metrics: std::sync::Mutex<Vec<CaptureMetrics>>,
     pub live_asr_metrics: std::sync::Mutex<Vec<LiveAsrMetrics>>,
     pub session_events: std::sync::Mutex<Vec<SessionEvent>>,
+    pub translation_events: std::sync::Mutex<Vec<TranslationEvent>>,
 }
 
 #[cfg(test)]
@@ -120,6 +128,7 @@ impl RecordingEventSink {
             capture_metrics: std::sync::Mutex::new(Vec::new()),
             live_asr_metrics: std::sync::Mutex::new(Vec::new()),
             session_events: std::sync::Mutex::new(Vec::new()),
+            translation_events: std::sync::Mutex::new(Vec::new()),
         }
     }
 }
@@ -167,5 +176,9 @@ impl EventSink for RecordingEventSink {
 
     fn session_event(&self, event: &SessionEvent) {
         self.session_events.lock().unwrap().push(event.clone());
+    }
+
+    fn translation(&self, event: &TranslationEvent) {
+        self.translation_events.lock().unwrap().push(event.clone());
     }
 }

@@ -12,6 +12,9 @@ pub struct AppPaths {
     pub settings_file: PathBuf,
     pub database_file: PathBuf,
     pub models_dir: PathBuf,
+    /// Native CTranslate2 OPUS-MT translation models (`%LOCALAPPDATA%\VoxenTranslationModels`
+    /// in production). Kept separate from the ASR GGUF model directory and never overwritten.
+    pub translation_models_dir: PathBuf,
     /// Platform resource directory (used for a bundled NeMo runtime in release builds).
     pub resource_dir: Option<PathBuf>,
     /// Development fallback allows discovering the research runtime archive; disable in tests.
@@ -25,12 +28,16 @@ impl AppPaths {
         let models_dir = std::env::var_os("VOXEN_MODELS_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| data_dir.join("models"));
+        let translation_models_dir = std::env::var_os("VOXEN_TRANSLATION_MODELS_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| data_dir.join("translation-models"));
         Self {
             config_dir,
             data_dir,
             settings_file,
             database_file,
             models_dir,
+            translation_models_dir,
             resource_dir: None,
             allow_dev_runtime_search: true,
         }
@@ -46,8 +53,15 @@ impl AppPaths {
             .app_data_dir()
             .map_err(|e| AppError::io("Failed to resolve app data directory", e))?;
         let resource_dir = app.path().resource_dir().ok();
+        let translation_override = std::env::var_os("VOXEN_TRANSLATION_MODELS_DIR");
         let mut paths = Self::from_dirs(config_dir, data_dir);
         paths.resource_dir = resource_dir;
+        if translation_override.is_none() {
+            let local = std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| paths.data_dir.clone());
+            paths.translation_models_dir = local.join("VoxenTranslationModels");
+        }
         Ok(paths)
     }
 
@@ -58,6 +72,8 @@ impl AppPaths {
             .map_err(|e| AppError::io("Failed to create data directory", e))?;
         fs::create_dir_all(&self.models_dir)
             .map_err(|e| AppError::io("Failed to create models directory", e))?;
+        fs::create_dir_all(&self.translation_models_dir)
+            .map_err(|e| AppError::io("Failed to create translation models directory", e))?;
         Ok(())
     }
 }

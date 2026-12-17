@@ -1,0 +1,21 @@
+Intel(R) OpenMP* Runtime Library (libiomp5md.dll)
+=================================================
+
+File:             libiomp5md.dll
+Product:          Intel(R) OpenMP* Runtime Library
+File version:     20250910 (ProductVersion 5.0)
+Company:          Intel Corporation
+Copyright:        Copyright (C) 1997-2025, Intel Corporation. All rights reserved.
+Source of binary: ctranslate2==4.9.3 Windows wheel (OpenNMT/CTranslate2), built
+                  with Intel oneAPI 2025.3 runtime libraries.
+
+CTranslate2 (MIT) distributes this Intel OpenMP runtime alongside its Windows
+build for OpenMP threading on Windows. Intel's OpenMP runtime is proprietary
+Intel software governed by Intel's oneAPI license terms, not by CTranslate2's
+MIT license. Intel's oneAPI End User License Agreement and redistribution terms
+should be reviewed before public redistribution. Voxen includes this unmodified
+runtime DLL without CUDA components and links no Intel MKL libraries.
+
+Upstream references:
+- https://github.com/OpenNMT/CTranslate2
+- https://www.intel.com/content/www/us/en/developer/tools/oneapi/base-toolkit.html

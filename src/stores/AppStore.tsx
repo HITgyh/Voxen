@@ -17,6 +17,7 @@ import {
   getOverlayState,
   getSettings,
   getStorageInfo,
+  getTranslationStatus,
   hideOverlay as hideOverlayCommand,
   listModels,
   listSessions,
@@ -39,6 +40,7 @@ import {
   type StorageInfo,
   type SubtitlePatch,
   type SubtitleSettings,
+  type TranslationStatus,
 } from "../services/tauri";
 
 export interface AppStoreValue {
@@ -54,6 +56,7 @@ export interface AppStoreValue {
   models: ModelsResponse | null;
   sessions: SessionSummary[];
   overlay: OverlayState | null;
+  translationStatus: TranslationStatus | null;
   reload: () => Promise<void>;
   refreshSessions: () => Promise<void>;
   saveSettings: (next: AppSettings) => Promise<AppSettings>;
@@ -61,6 +64,7 @@ export interface AppStoreValue {
   refreshSettings: () => Promise<AppSettings | null>;
   applySettings: (next: AppSettings) => void;
   refreshModels: () => Promise<ModelsResponse>;
+  refreshTranslationStatus: () => Promise<TranslationStatus | null>;
   refreshBackendStatus: () => Promise<void>;
   refreshStorageInfo: () => Promise<void>;
   refreshOverlayState: () => Promise<void>;
@@ -86,6 +90,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [models, setModels] = useState<ModelsResponse | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [overlay, setOverlay] = useState<OverlayState | null>(null);
+  const [translationStatus, setTranslationStatus] = useState<TranslationStatus | null>(null);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -101,6 +106,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         getStorageInfo(),
         listModels(),
         listSessions(100),
+        getTranslationStatus(),
       ]);
       const [
         nextAppInfo,
@@ -110,6 +116,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         nextStorageInfo,
         nextModels,
         nextSessions,
+        nextTranslationStatus,
       ] = values;
       setAppInfo(nextAppInfo);
       setEnvironment(nextEnvironment);
@@ -119,6 +126,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setStorageInfo(nextStorageInfo);
       setModels(nextModels);
       setSessions(nextSessions);
+      setTranslationStatus(nextTranslationStatus);
     } catch (cause) {
       setError(toAppError(cause));
     } finally {
@@ -244,12 +252,24 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshSessions, refreshStorageInfo]);
 
+  const refreshTranslationStatus = useCallback(async (): Promise<TranslationStatus | null> => {
+    try {
+      const status = await getTranslationStatus();
+      setTranslationStatus(status);
+      return status;
+    } catch (cause) {
+      setError(toAppError(cause));
+      return null;
+    }
+  }, []);
+
   const saveSettings = useCallback(async (next: AppSettings) => {
     const saved = await saveSettingsCommand(next);
     setSettings(saved);
     setInterfaceLanguage(saved.language);
     const status = await getBackendStatus();
     setBackendStatus(status);
+    setTranslationStatus(await getTranslationStatus());
     return saved;
   }, []);
 
@@ -259,6 +279,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setInterfaceLanguage(defaults.language);
     const status = await getBackendStatus();
     setBackendStatus(status);
+    setTranslationStatus(await getTranslationStatus());
     return defaults;
   }, []);
 
@@ -281,6 +302,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const refreshModels = useCallback(async () => {
     const nextModels = await listModels();
     setModels(nextModels);
+    try {
+      setTranslationStatus(await getTranslationStatus());
+    } catch {
+      // Translation status is optional if the translation runtime is unavailable.
+    }
     return nextModels;
   }, []);
 
@@ -366,6 +392,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       models,
       sessions,
       overlay,
+      translationStatus,
       reload,
       refreshSessions,
       saveSettings,
@@ -373,6 +400,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       refreshSettings,
       applySettings,
       refreshModels,
+      refreshTranslationStatus,
       refreshBackendStatus,
       refreshStorageInfo,
       refreshOverlayState,
@@ -395,6 +423,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       models,
       sessions,
       overlay,
+      translationStatus,
       reload,
       refreshSessions,
       saveSettings,
@@ -402,6 +431,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       refreshSettings,
       applySettings,
       refreshModels,
+      refreshTranslationStatus,
       refreshBackendStatus,
       refreshStorageInfo,
       refreshOverlayState,

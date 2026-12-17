@@ -61,7 +61,11 @@ function downloadActive(phase: ModelDownloadEvent["phase"] | undefined): boolean
   return phase === "downloading" || phase === "verifying" || phase === "installing";
 }
 
-export function ModelManagerSection() {
+export function ModelManagerSection({
+  focusModelId = null,
+}: {
+  focusModelId?: string | null;
+}) {
   const { t } = useTranslation();
   const store = useAppStore();
   const { models, settings } = store;
@@ -97,6 +101,9 @@ export function ModelManagerSection() {
       const stopDownload = await listen<ModelDownloadEvent>("model-download", (message) => {
         if (disposed) return;
         setDownloads((prev) => ({ ...prev, [message.payload.modelId]: message.payload }));
+        if (message.payload.phase === "installed") {
+          void store.refreshModels();
+        }
       });
       const stopAsr = await listen<AsrStatus>("asr-status", (message) => {
         if (!disposed) setAsrStatus(message.payload);
@@ -148,6 +155,16 @@ export function ModelManagerSection() {
       cancelled = true;
     };
   }, [models?.models]);
+
+  useEffect(() => {
+    if (!focusModelId || !models?.models) return;
+    const element = document.querySelector(
+      `[data-model-id="${focusModelId.replace(/"/g, '\\"')}"]`,
+    );
+    if (element && "scrollIntoView" in element) {
+      (element as HTMLElement).scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [focusModelId, models?.models]);
 
   if (!models || !settings) return null;
 
@@ -380,8 +397,12 @@ export function ModelManagerSection() {
           const verification = verifications[model.id];
           const accepted = licenseAccepted(model);
           const isLoaded = loadedModelId === model.id;
+          const isTranslation = model.kind === "translation";
           const isActiveForLanguage = activeModelId === model.id;
           const otherLoaded = loadedModelId !== null && !isLoaded;
+          const isCorrupt = model.status === "corrupt";
+          const isSizeMismatch = model.status === "size_mismatch";
+          const hasTranslationPath = isTranslation && model.path !== null;
           const engineLoading =
             asrStatus !== null &&
             ["loading_runtime", "loading_model"].includes(asrStatus.state);
@@ -396,8 +417,11 @@ export function ModelManagerSection() {
               : null);
           return (
             <div
-              className={`model-card${isLoaded ? " model-card--loaded" : ""}`}
+              className={`model-card${isLoaded ? " model-card--loaded" : ""}${
+                focusModelId === model.id ? " model-card--focused" : ""
+              }`}
               key={model.id}
+              data-model-id={model.id}
             >
               <div className="model-card__head">
                 <div>
@@ -409,12 +433,14 @@ export function ModelManagerSection() {
                   </div>
                 </div>
                 <div className="model-card__pills">
-                  <StatusPill tone={model.installed ? "good" : model.status === "size_mismatch" ? "warn" : "muted"}>
+                  <StatusPill tone={model.installed ? "good" : isCorrupt ? "danger" : isSizeMismatch ? "warn" : "muted"}>
                     {model.installed
                       ? t("models.installed")
-                      : model.status === "size_mismatch"
-                        ? t("models.sizeMismatch")
-                        : t("models.notDownloaded")}
+                      : isCorrupt
+                        ? t("models.corrupt")
+                        : isSizeMismatch
+                          ? t("models.sizeMismatch")
+                          : t("models.notDownloaded")}
                   </StatusPill>
                   {isLoaded && (
                     <StatusPill tone="accent">
@@ -428,7 +454,11 @@ export function ModelManagerSection() {
                     </StatusPill>
                   )}
                   <StatusPill tone={model.inferenceSupported ? "good" : "warn"} dot={false}>
-                    {model.inferenceSupported ? t("models.inferenceSupported") : t("models.inferenceNotImplemented")}
+                    {isTranslation
+                      ? t("models.translationSupported")
+                      : model.inferenceSupported
+                        ? t("models.inferenceSupported")
+                        : t("models.inferenceNotImplemented")}
                   </StatusPill>
                 </div>
               </div>
@@ -469,12 +499,17 @@ export function ModelManagerSection() {
                   File: {model.path}
                 </div>
               )}
-              {model.status === "size_mismatch" && (
+              {(isSizeMismatch || isCorrupt) && (
                 <div className="notice notice--soft compact-notice">
                   <Icon name="alert" size={15} />
                   <span>
-                    File size does not match the expected {formatBytes(model.sizeBytes)}. Verify or
-                    remove and download again.
+                    {isCorrupt
+                      ? t("models.corruptNotice")
+                      : isTranslation
+                        ? t("models.translationSizeMismatchNotice", {
+                            size: formatBytes(model.sizeBytes),
+                          })
+                        : `File size does not match the expected ${formatBytes(model.sizeBytes)}. Verify or remove and download again.`}
                   </span>
                 </div>
               )}
@@ -592,6 +627,42 @@ export function ModelManagerSection() {
                     loading={busyKey === `cancel:${model.id}`}
                     disabled={download?.phase !== "downloading"}
                   >{t("models.cancelDownload")}</Button>
+                ) : isTranslation ? (
+                  <>
+                    {!model.installed && !hasTranslationPath && (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={() => void handleDownload(model)}
+                        loading={busyKey === `download:${model.id}`}
+                        disabled={!accepted || busyKey !== null}
+                      >
+                        {download && (download.phase === "failed" || download.phase === "cancelled")
+                          ? t("models.retryDownload")
+                          : t("models.download")}
+                      </Button>
+                    )}
+                    {(model.installed || hasTranslationPath) && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void handleVerify(model)}
+                        loading={verifyBusy}
+                        disabled={busyKey !== null && !verifyBusy}
+                      >{t("models.verify")}</Button>
+                    )}
+                    {hasTranslationPath && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setConfirmRemoveId(model.id);
+                          setError(null);
+                        }}
+                        disabled={downloading || busyKey !== null}
+                      >{t("models.remove")}</Button>
+                    )}
+                  </>
                 ) : !model.installed ? (
                   <Button
                     size="sm"
@@ -614,7 +685,7 @@ export function ModelManagerSection() {
                   >{t("models.verify")}</Button>
                 )}
 
-                {model.installed && (
+                {!isTranslation && model.installed && (
                   <>
                     {isLoaded ? (
                       <Button

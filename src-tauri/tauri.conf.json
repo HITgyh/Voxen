@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Voxen",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "com.voxen.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -99,7 +99,8 @@
       "resources/vad/SILERO_VAD_LICENSE.txt": "vad/SILERO_VAD_LICENSE.txt",
       "resources/onnxruntime/onnxruntime.dll": "onnxruntime/onnxruntime.dll",
       "resources/onnxruntime/ONNXRUNTIME_LICENSE.txt": "onnxruntime/ONNXRUNTIME_LICENSE.txt",
-      "resources/nemo-speech/": "nemo-speech/"
+      "resources/nemo-speech/": "nemo-speech/",
+      "resources/translation/": "translation/"
     }
   }
 }

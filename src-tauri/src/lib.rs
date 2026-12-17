@@ -18,6 +18,7 @@ mod shortcuts;
 mod startup;
 mod storage;
 mod transcript;
+mod translation;
 mod tray;
 mod vocabulary;
 
@@ -38,6 +39,7 @@ use crate::quick_panel::{QuickPanelManager, QUICK_PANEL_LABEL};
 use crate::sessions::{PersistingEventSink, SessionManager};
 use crate::settings::{store::SettingsStore, AppSettings};
 use crate::storage::Database;
+use crate::translation::TranslationManager;
 use crate::vocabulary::VocabularyRuntime;
 
 pub struct AppState {
@@ -52,6 +54,7 @@ pub struct AppState {
     pub sessions: Arc<SessionManager>,
     pub model_downloads: Arc<ModelDownloadManager>,
     pub vocabulary: Arc<RwLock<VocabularyRuntime>>,
+    pub translation: Arc<TranslationManager>,
 }
 
 impl AppState {
@@ -73,15 +76,26 @@ impl AppState {
             terms: vocabulary_terms,
             correction_enabled: settings.vocabulary.correction_enabled,
         }));
-        let models = ModelRegistry::new(paths.models_dir.clone());
+        let models = ModelRegistry::new_with_translation(
+            paths.models_dir.clone(),
+            paths.translation_models_dir.clone(),
+        );
         let environment = SystemEnvironmentProbe.probe();
         // The session manager opens its own WAL connection and recovers any
         // interrupted sessions left by a previous run/crash.
         let sessions = Arc::new(SessionManager::new(&paths, Arc::clone(&sink))?);
-        let events: SharedEventSink = Arc::new(PersistingEventSink::new_with_vocabulary(
+        let translation = Arc::new(TranslationManager::new(
+            paths.clone(),
+            Arc::clone(&sink),
+            Some(Arc::clone(&sessions)),
+            settings.translation_enabled,
+            &settings.recognition_language,
+        ));
+        let events: SharedEventSink = Arc::new(PersistingEventSink::new_with_runtime(
             Arc::clone(&sink),
             Arc::clone(&sessions),
             Arc::clone(&vocabulary),
+            Arc::clone(&translation),
         ));
         let asr = Arc::new(AsrManager::new(
             paths.clone(),
@@ -89,7 +103,10 @@ impl AppState {
             settings.inference.backend,
             Arc::clone(&events),
         ));
-        let model_downloads = Arc::new(ModelDownloadManager::new(Arc::clone(&events)));
+        let model_downloads = Arc::new(ModelDownloadManager::new(
+            Arc::clone(&events),
+            paths.clone(),
+        ));
         let capture = Arc::new(CaptureManager::with_session_manager(
             paths.clone(),
             Arc::clone(&asr),
@@ -109,6 +126,7 @@ impl AppState {
             sessions,
             model_downloads,
             vocabulary,
+            translation,
         })
     }
 
@@ -347,6 +365,7 @@ pub fn run() {
             commands::system::get_startup_status,
             commands::system::set_start_with_windows,
             commands::system::get_shortcut_status,
+            commands::translation::get_translation_status,
             commands::overlay::show_quick_panel,
             commands::overlay::hide_quick_panel,
             commands::overlay::open_quick_panel_dashboard,
@@ -359,6 +378,9 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 if let Some(manager) = app_handle.try_state::<crate::shortcuts::ShortcutManager>() {
                     manager.shutdown();
+                }
+                if let Some(state) = app_handle.try_state::<AppState>() {
+                    state.translation.shutdown();
                 }
             }
         });

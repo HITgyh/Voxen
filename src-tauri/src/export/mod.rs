@@ -47,6 +47,10 @@ impl ExportFormat {
 pub struct ExportOptions {
     pub include_metadata: bool,
     pub include_timestamps: bool,
+    /// When translation is enabled, append associated translated text without
+    /// replacing original transcript text.
+    #[serde(default)]
+    pub include_translation: bool,
 }
 
 impl Default for ExportOptions {
@@ -54,6 +58,7 @@ impl Default for ExportOptions {
         Self {
             include_metadata: true,
             include_timestamps: true,
+            include_translation: false,
         }
     }
 }
@@ -73,10 +78,12 @@ pub fn render_export(
     options: &ExportOptions,
 ) -> String {
     match format {
-        ExportFormat::Txt => render_txt(detail, options),
-        ExportFormat::Srt => render_srt(detail),
-        ExportFormat::Vtt => render_vtt(detail),
-        ExportFormat::Json => render_json(detail, now_ms() as i64),
+        ExportFormat::Txt => render_txt_with_translation(detail, options),
+        ExportFormat::Srt => render_srt_with_translation(detail, options.include_translation),
+        ExportFormat::Vtt => render_vtt_with_translation(detail, options.include_translation),
+        ExportFormat::Json => {
+            render_json_with_translation(detail, now_ms() as i64, options.include_translation)
+        }
     }
 }
 
@@ -142,7 +149,18 @@ fn status_label(status: crate::storage::SessionStatus) -> &'static str {
     }
 }
 
+#[cfg(test)]
 pub fn render_txt(detail: &SessionDetail, options: &ExportOptions) -> String {
+    render_txt_with_translation(
+        detail,
+        &ExportOptions {
+            include_translation: false,
+            ..options.clone()
+        },
+    )
+}
+
+pub fn render_txt_with_translation(detail: &SessionDetail, options: &ExportOptions) -> String {
     let mut out = String::new();
     if options.include_metadata {
         let session = &detail.session;
@@ -189,16 +207,28 @@ pub fn render_txt(detail: &SessionDetail, options: &ExportOptions) -> String {
     }
     let mut blocks: Vec<String> = Vec::new();
     for segment in &detail.segments {
-        if options.include_timestamps {
-            blocks.push(format!(
+        let mut block = if options.include_timestamps {
+            format!(
                 "[{} - {}] {}",
                 format_clock_ms(segment.start_ms),
                 format_clock_ms(segment.end_ms),
                 segment.text
-            ));
+            )
         } else {
-            blocks.push(segment.text.clone());
+            segment.text.clone()
+        };
+        if options.include_translation {
+            if let Some(translated) = segment
+                .translated_text
+                .as_deref()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+            {
+                block.push_str("\nTranslation: ");
+                block.push_str(translated);
+            }
         }
+        blocks.push(block);
     }
     if !blocks.is_empty() {
         out.push_str(&blocks.join("\n\n"));
@@ -209,7 +239,12 @@ pub fn render_txt(detail: &SessionDetail, options: &ExportOptions) -> String {
     out
 }
 
+#[cfg(test)]
 pub fn render_srt(detail: &SessionDetail) -> String {
+    render_srt_with_translation(detail, false)
+}
+
+pub fn render_srt_with_translation(detail: &SessionDetail, include_translation: bool) -> String {
     let mut out = String::new();
     for (index, segment) in detail.segments.iter().enumerate() {
         out.push_str(&format!("{}\n", index + 1));
@@ -219,6 +254,17 @@ pub fn render_srt(detail: &SessionDetail) -> String {
             format_srt_timestamp(segment.end_ms)
         ));
         out.push_str(&segment.text);
+        if include_translation {
+            if let Some(translated) = segment
+                .translated_text
+                .as_deref()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+            {
+                out.push('\n');
+                out.push_str(translated);
+            }
+        }
         out.push_str("\n\n");
     }
     out
@@ -237,7 +283,12 @@ fn escape_vtt_text(text: &str) -> String {
     out
 }
 
+#[cfg(test)]
 pub fn render_vtt(detail: &SessionDetail) -> String {
+    render_vtt_with_translation(detail, false)
+}
+
+pub fn render_vtt_with_translation(detail: &SessionDetail, include_translation: bool) -> String {
     let mut out = String::from("WEBVTT\n\n");
     for (index, segment) in detail.segments.iter().enumerate() {
         out.push_str(&format!("{}\n", index + 1));
@@ -247,13 +298,73 @@ pub fn render_vtt(detail: &SessionDetail) -> String {
             format_vtt_timestamp(segment.end_ms)
         ));
         out.push_str(&escape_vtt_text(&segment.text));
+        if include_translation {
+            if let Some(translated) = segment
+                .translated_text
+                .as_deref()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+            {
+                out.push('\n');
+                out.push_str(&escape_vtt_text(translated));
+            }
+        }
         out.push_str("\n\n");
     }
     out
 }
 
+#[cfg(test)]
 pub fn render_json(detail: &SessionDetail, exported_at_ms: i64) -> String {
+    render_json_with_translation(detail, exported_at_ms, false)
+}
+
+pub fn render_json_with_translation(
+    detail: &SessionDetail,
+    exported_at_ms: i64,
+    include_translation: bool,
+) -> String {
     let session = &detail.session;
+    let segments: Vec<serde_json::Value> = detail
+        .segments
+        .iter()
+        .map(|segment| {
+            let mut value = serde_json::json!({
+                "id": segment.id,
+                "segmentIndex": segment.segment_index,
+                "text": segment.text,
+                "rawText": segment.raw_text,
+                "correctedText": segment.corrected_text,
+                "editedText": segment.edited_text,
+                "isEdited": segment.is_edited,
+                "textSource": segment.text_source,
+                "startMs": segment.start_ms,
+                "endMs": segment.end_ms,
+                "createdAt": segment.created_at,
+                "words": segment.words.iter().map(|word| {
+                    serde_json::json!({
+                        "id": word.id,
+                        "wordIndex": word.word_index,
+                        "text": word.text,
+                        "startMs": word.start_ms,
+                        "endMs": word.end_ms,
+                        "confidence": word.confidence,
+                    })
+                }).collect::<Vec<_>>(),
+            });
+            if include_translation {
+                if let Some(translated) = segment
+                    .translated_text
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+                {
+                    value["translatedText"] = serde_json::Value::String(translated.to_string());
+                }
+            }
+            value
+        })
+        .collect();
     let document = serde_json::json!({
         "schemaVersion": 1,
         "exportedAtMs": exported_at_ms,
@@ -279,31 +390,7 @@ pub fn render_json(detail: &SessionDetail, exported_at_ms: i64) -> String {
             "createdAt": session.created_at,
             "updatedAt": session.updated_at,
         },
-        "segments": detail.segments.iter().map(|segment| {
-            serde_json::json!({
-                "id": segment.id,
-                "segmentIndex": segment.segment_index,
-                "text": segment.text,
-                "rawText": segment.raw_text,
-                "correctedText": segment.corrected_text,
-                "editedText": segment.edited_text,
-                "isEdited": segment.is_edited,
-                "textSource": segment.text_source,
-                "startMs": segment.start_ms,
-                "endMs": segment.end_ms,
-                "createdAt": segment.created_at,
-                "words": segment.words.iter().map(|word| {
-                    serde_json::json!({
-                        "id": word.id,
-                        "wordIndex": word.word_index,
-                        "text": word.text,
-                        "startMs": word.start_ms,
-                        "endMs": word.end_ms,
-                        "confidence": word.confidence,
-                    })
-                }).collect::<Vec<_>>(),
-            })
-        }).collect::<Vec<_>>(),
+        "segments": segments,
     });
     serde_json::to_string_pretty(&document).unwrap_or_else(|_| "{}".to_string())
 }
@@ -427,6 +514,7 @@ mod tests {
                     edited_text: None,
                     is_edited: false,
                     text_source: "original".to_string(),
+                    translated_text: None,
                     words: vec![
                         TranscriptWordRecord {
                             id: "seg-1:0".to_string(),
@@ -458,6 +546,7 @@ mod tests {
                     edited_text: None,
                     is_edited: false,
                     text_source: "original".to_string(),
+                    translated_text: None,
                     words: vec![TranscriptWordRecord {
                         id: "seg-2:0".to_string(),
                         word_index: 0,
@@ -526,6 +615,7 @@ mod tests {
             &ExportOptions {
                 include_metadata: false,
                 include_timestamps: false,
+                ..ExportOptions::default()
             },
         );
         assert_eq!(plain, "Hello world & <friends>\n\nCafé déjà vu — 日本語\n");
@@ -536,6 +626,7 @@ mod tests {
             &ExportOptions {
                 include_metadata: true,
                 include_timestamps: false,
+                ..ExportOptions::default()
             },
         );
         assert!(meta_only.contains("Title:"));
@@ -633,6 +724,7 @@ mod tests {
                 edited_text: None,
                 is_edited: false,
                 text_source: "original".to_string(),
+                translated_text: None,
                 words: vec![],
             })
             .collect();
@@ -755,9 +847,67 @@ mod tests {
             &ExportOptions {
                 include_metadata: false,
                 include_timestamps: false,
+                ..ExportOptions::default()
             },
         );
         assert!(original_txt.contains("the transformer"));
         assert!(!original_txt.contains("Edited segment"));
+    }
+
+    #[test]
+    fn translation_export_is_opt_in_and_never_replaces_original_text() {
+        let mut detail = sample_detail();
+        detail.segments[0].translated_text = Some("你好，世界！".to_string());
+        detail.segments[1].translated_text = Some("第二行".to_string());
+
+        // Default/disabled behavior stays byte-identical to previous output.
+        let default_options = ExportOptions::default();
+        assert!(!default_options.include_translation);
+        let txt_off = render_export(&detail, ExportFormat::Txt, &default_options);
+        let srt_off = render_export(&detail, ExportFormat::Srt, &default_options);
+        let vtt_off = render_export(&detail, ExportFormat::Vtt, &default_options);
+        let json_off = render_export(&detail, ExportFormat::Json, &default_options);
+        assert!(!txt_off.contains("Translation:"));
+        assert!(!srt_off.contains("你好"));
+        assert!(!vtt_off.contains("你好"));
+        assert!(!json_off.contains("translatedText"));
+        assert!(txt_off.contains("Hello world & <friends>"));
+        assert!(srt_off.contains("Hello world & <friends>"));
+
+        let options = ExportOptions {
+            include_translation: true,
+            ..ExportOptions::default()
+        };
+        let txt = render_export(&detail, ExportFormat::Txt, &options);
+        assert!(txt.contains("Hello world & <friends>\nTranslation: 你好，世界！"));
+        assert!(txt.contains("Café déjà vu — 日本語"));
+        assert!(txt.contains("Translation: 第二行"));
+
+        let srt = render_export(&detail, ExportFormat::Srt, &options);
+        assert!(srt.contains("Hello world & <friends>\n你好，世界！\n\n"));
+        assert!(srt.contains("Café déjà vu — 日本語\n第二行\n\n"));
+
+        let vtt = render_export(&detail, ExportFormat::Vtt, &options);
+        assert!(vtt.contains("Hello world &amp; &lt;friends&gt;\n你好，世界！\n\n"));
+
+        let json = render_export(&detail, ExportFormat::Json, &options);
+        let value: serde_json::Value = serde_json::from_str(&json).expect("json");
+        assert_eq!(value["segments"][0]["text"], "Hello world & <friends>");
+        assert_eq!(value["segments"][0]["rawText"], "Hello world & <friends>");
+        assert_eq!(value["segments"][0]["translatedText"], "你好，世界！");
+        assert_eq!(value["segments"][1]["text"], "Café déjà vu — 日本語");
+        assert_eq!(value["segments"][1]["translatedText"], "第二行");
+
+        // Original-text selection still keeps original text; translation is additive.
+        let original_only = render_txt(
+            &detail,
+            &ExportOptions {
+                include_metadata: false,
+                include_timestamps: false,
+                include_translation: false,
+            },
+        );
+        assert!(!original_only.contains("Translation:"));
+        assert!(original_only.contains("Hello world & <friends>"));
     }
 }

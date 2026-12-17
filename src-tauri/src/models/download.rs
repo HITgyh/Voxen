@@ -12,9 +12,35 @@ use serde::{Deserialize, Serialize};
 use crate::error::AppError;
 use crate::events::SharedEventSink;
 use crate::models::verify::verify_model_file;
-use crate::models::{ModelDescriptor, ModelSource};
+use crate::models::{ModelDescriptor, ModelKind, ModelSource};
+use crate::paths::AppPaths;
 
 pub const PARTIAL_SUFFIX: &str = ".partial";
+pub const DEFAULT_TRANSLATION_MODEL_BASE_URL: &str =
+    "https://github.com/HITgyh/Voxen/releases/download/translation-models-v1";
+
+pub fn translation_model_base_url() -> String {
+    std::env::var("VOXEN_TRANSLATION_MODEL_BASE_URL")
+        .ok()
+        .map(|value| value.trim().trim_end_matches('/').to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_TRANSLATION_MODEL_BASE_URL.to_string())
+}
+
+/// GitHub Release assets are flat filenames (no subdirectories). Each model
+/// file is published as `<model-id>__<original-filename>`, while the downloader
+/// still installs it under the original filename inside the model directory.
+pub fn flat_translation_asset_name(model_id: &str, filename: &str) -> String {
+    format!("{model_id}__{}", filename.trim_start_matches('/'))
+}
+
+pub fn translation_model_file_url(base_url: &str, model_id: &str, filename: &str) -> String {
+    format!(
+        "{}/{}",
+        base_url.trim_end_matches('/'),
+        flat_translation_asset_name(model_id, filename)
+    )
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -306,6 +332,7 @@ struct ActiveDownload {
 /// Manages one active model download at a time and emits structured progress events.
 pub struct ModelDownloadManager {
     sink: SharedEventSink,
+    paths: AppPaths,
     active: Arc<Mutex<Option<ActiveDownload>>>,
     last_events: Arc<RwLock<HashMap<String, ModelDownloadEvent>>>,
     /// Generation counter so a stale thread cannot clear a newer download.
@@ -313,9 +340,10 @@ pub struct ModelDownloadManager {
 }
 
 impl ModelDownloadManager {
-    pub fn new(sink: SharedEventSink) -> Self {
+    pub fn new(sink: SharedEventSink, paths: AppPaths) -> Self {
         Self {
             sink,
+            paths,
             active: Arc::new(Mutex::new(None)),
             last_events: Arc::new(RwLock::new(HashMap::new())),
             generation: Arc::new(Mutex::new(0)),
@@ -394,21 +422,36 @@ impl ModelDownloadManager {
         let generation_ref = Arc::clone(&self.generation);
         let descriptor = descriptor.clone();
         let source = descriptor.sources.clone();
+        let paths = self.paths.clone();
 
         let _ = thread::Builder::new()
             .name(format!("voxen-model-download-{}", descriptor.id))
             .spawn(move || {
-                run_download_thread(
-                    sink,
-                    active_ref,
-                    last_events,
-                    generation_ref,
-                    generation,
-                    descriptor,
-                    source,
-                    dest_path,
-                    cancel,
-                );
+                if descriptor.kind == ModelKind::Translation {
+                    run_translation_download_thread(
+                        sink,
+                        active_ref,
+                        last_events,
+                        generation_ref,
+                        generation,
+                        descriptor,
+                        dest_path,
+                        cancel,
+                        paths,
+                    );
+                } else {
+                    run_download_thread(
+                        sink,
+                        active_ref,
+                        last_events,
+                        generation_ref,
+                        generation,
+                        descriptor,
+                        source,
+                        dest_path,
+                        cancel,
+                    );
+                }
             });
 
         Ok(initial)
@@ -597,6 +640,252 @@ fn run_download_thread(
     finish_download(&active, &generation, my_generation);
 }
 
+#[allow(clippy::too_many_arguments)]
+fn run_translation_download_thread(
+    sink: SharedEventSink,
+    active: Arc<Mutex<Option<ActiveDownload>>>,
+    last_events: Arc<RwLock<HashMap<String, ModelDownloadEvent>>>,
+    generation: Arc<Mutex<u64>>,
+    my_generation: u64,
+    descriptor: ModelDescriptor,
+    dest_dir: PathBuf,
+    cancel: Arc<AtomicBool>,
+    paths: AppPaths,
+) {
+    let model_id = descriptor.id.clone();
+    let total_bytes = descriptor.size_bytes;
+    let source_label = descriptor
+        .sources
+        .first()
+        .map(|source| source.label.clone())
+        .unwrap_or_else(|| "Voxen translation model packages (Helsinki-NLP OPUS-MT)".to_string());
+    let emit = |event: ModelDownloadEvent| {
+        if let Ok(mut map) = last_events.write() {
+            map.insert(model_id.clone(), event.clone());
+        }
+        sink.model_download(&event);
+    };
+    let fail = |code: &str, message: String, cleanup: Option<&Path>| {
+        if let Some(path) = cleanup {
+            let _ = fs::remove_dir_all(path);
+        }
+        emit(ModelDownloadEvent::new(
+            &model_id,
+            DownloadPhase::Failed,
+            0,
+            Some(total_bytes),
+            None,
+            None,
+            message,
+            Some(code),
+        ));
+        finish_download(&active, &generation, my_generation);
+    };
+
+    if dest_dir.exists() {
+        fail(
+            "model_directory_exists",
+            format!(
+                "Model directory {} already exists. Verify it or remove it in Model Manager before downloading again; existing files are never overwritten.",
+                dest_dir.display()
+            ),
+            None,
+        );
+        return;
+    }
+    let staging = partial_path(&dest_dir);
+    let _ = fs::remove_dir_all(&staging);
+    if let Err(error) = fs::create_dir_all(&staging) {
+        fail(
+            "io_error",
+            format!("Failed to create temporary model staging directory: {error}"),
+            None,
+        );
+        return;
+    }
+
+    let base_url = translation_model_base_url();
+    let file_count = descriptor.files.len();
+    let mut completed_bytes = 0u64;
+    for (index, file) in descriptor.files.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = fs::remove_dir_all(&staging);
+            emit(ModelDownloadEvent::new(
+                &model_id,
+                DownloadPhase::Cancelled,
+                completed_bytes,
+                Some(total_bytes),
+                None,
+                None,
+                "Download cancelled. Temporary files were removed.",
+                Some("download_cancelled"),
+            ));
+            finish_download(&active, &generation, my_generation);
+            return;
+        }
+        let dest_file = staging.join(&file.filename);
+        let url = translation_model_file_url(&base_url, &descriptor.id, &file.filename);
+        let spec = DownloadSpec {
+            url,
+            source_label: source_label.clone(),
+            dest_path: dest_file.clone(),
+            expected_size: file.size_bytes,
+        };
+        emit(ModelDownloadEvent::new(
+            &model_id,
+            DownloadPhase::Downloading,
+            completed_bytes,
+            Some(total_bytes),
+            None,
+            Some(&source_label),
+            format!(
+                "Downloading {} / {} files: {}",
+                index + 1,
+                file_count,
+                file.filename
+            ),
+            None,
+        ));
+        let progress_sink = Arc::clone(&sink);
+        let progress_events = Arc::clone(&last_events);
+        let progress_model = model_id.clone();
+        let progress_source = source_label.clone();
+        let progress_file = file.filename.clone();
+        let outcome = download_to_temp(&spec, &cancel, move |progress| {
+            let cumulative = completed_bytes.saturating_add(progress.downloaded_bytes);
+            let event = ModelDownloadEvent::new(
+                &progress_model,
+                DownloadPhase::Downloading,
+                cumulative,
+                Some(total_bytes),
+                Some(progress.bytes_per_second),
+                Some(&progress_source),
+                format!("Downloading {progress_file}…"),
+                None,
+            );
+            if let Ok(mut map) = progress_events.write() {
+                map.insert(progress_model.clone(), event.clone());
+            }
+            progress_sink.model_download(&event);
+        });
+        let outcome = match outcome {
+            Ok(outcome) => outcome,
+            Err(error) if error.code == "download_cancelled" => {
+                let _ = fs::remove_dir_all(&staging);
+                emit(ModelDownloadEvent::new(
+                    &model_id,
+                    DownloadPhase::Cancelled,
+                    completed_bytes,
+                    Some(total_bytes),
+                    None,
+                    None,
+                    "Download cancelled. Temporary files were removed.",
+                    Some("download_cancelled"),
+                ));
+                finish_download(&active, &generation, my_generation);
+                return;
+            }
+            Err(error) => {
+                fail(&error.code, error.message, Some(&staging));
+                return;
+            }
+        };
+        if let Err(error) = verify_temp(&outcome.temp_path, file.size_bytes, &file.sha256) {
+            fail(&error.code, error.message, Some(&staging));
+            return;
+        }
+        if let Err(error) = install_verified_file(&outcome.temp_path, &dest_file) {
+            fail(&error.code, error.message, Some(&staging));
+            return;
+        }
+        completed_bytes = completed_bytes.saturating_add(file.size_bytes);
+    }
+
+    emit(ModelDownloadEvent::new(
+        &model_id,
+        DownloadPhase::Verifying,
+        completed_bytes,
+        Some(total_bytes),
+        None,
+        Some(&source_label),
+        "Verifying model files, SHA-256 checksums and native tokenizer compatibility…",
+        None,
+    ));
+    let verification = crate::models::verify_translation_model(&descriptor, &staging);
+    if !verification.valid {
+        fail(
+            "model_verification_failed",
+            verification.message,
+            Some(&staging),
+        );
+        return;
+    }
+    let Some(spec) = crate::translation::routes::model_load_spec(&descriptor.id) else {
+        fail(
+            "model_initialization_failed",
+            format!("No native load configuration exists for {}.", descriptor.id),
+            Some(&staging),
+        );
+        return;
+    };
+    if let Err(error) =
+        crate::translation::native::verify_model_initializes(&paths, &staging, &spec)
+    {
+        fail(
+            "model_initialization_failed",
+            format!(
+                "Model files were downloaded and verified, but native initialization failed: {}",
+                error.message
+            ),
+            Some(&staging),
+        );
+        return;
+    }
+    emit(ModelDownloadEvent::new(
+        &model_id,
+        DownloadPhase::Installing,
+        completed_bytes,
+        Some(total_bytes),
+        None,
+        Some(&source_label),
+        "Installing verified translation model directory…",
+        None,
+    ));
+    if dest_dir.exists() {
+        fail(
+            "model_directory_exists",
+            format!(
+                "Model directory {} appeared during download and was not overwritten. Remove it in Model Manager and try again.",
+                dest_dir.display()
+            ),
+            Some(&staging),
+        );
+        return;
+    }
+    if let Err(error) = fs::rename(&staging, &dest_dir) {
+        fail(
+            "io_error",
+            format!("Failed to install translation model directory: {error}"),
+            Some(&staging),
+        );
+        return;
+    }
+    emit(ModelDownloadEvent::new(
+        &model_id,
+        DownloadPhase::Installed,
+        total_bytes,
+        Some(total_bytes),
+        None,
+        Some(&source_label),
+        format!(
+            "Model installed, SHA-256 verified and initialized ({} files).",
+            file_count
+        ),
+        None,
+    ));
+    finish_download(&active, &generation, my_generation);
+}
+
 fn finish_download(
     active: &Arc<Mutex<Option<ActiveDownload>>>,
     generation: &Arc<Mutex<u64>>,
@@ -759,5 +1048,224 @@ mod tests {
         handle.join().expect("server");
         assert_eq!(fs::read(&dest).expect("read"), b"abc");
         assert!(!partial_path(&dest).exists());
+    }
+
+    #[test]
+    fn translation_model_urls_map_to_flat_unique_release_asset_names() {
+        let base = "https://github.com/HITgyh/Voxen/releases/download/translation-models-v1";
+        assert_eq!(
+            flat_translation_asset_name("opus-mt-en-zh", "model.bin"),
+            "opus-mt-en-zh__model.bin"
+        );
+        assert_eq!(
+            translation_model_file_url(base, "opus-mt-ja-en", "config.json"),
+            "https://github.com/HITgyh/Voxen/releases/download/translation-models-v1/opus-mt-ja-en__config.json"
+        );
+        assert_eq!(
+            translation_model_file_url(base, "opus-mt-ROMANCE-en", "model.bin"),
+            "https://github.com/HITgyh/Voxen/releases/download/translation-models-v1/opus-mt-ROMANCE-en__model.bin"
+        );
+        let mut names = std::collections::HashSet::new();
+        for id in [
+            "opus-mt-en-zh",
+            "opus-mt-de-ZH",
+            "opus-tatoeba-es-zh",
+            "opus-mt-ja-en",
+            "opus-mt-ROMANCE-en",
+            "opus-mt-fr-en",
+        ] {
+            let descriptor = crate::models::translation_descriptor(id).expect("descriptor");
+            for file in &descriptor.files {
+                let asset = flat_translation_asset_name(&descriptor.id, &file.filename);
+                assert!(!asset.contains('/'), "{asset}");
+                assert!(names.insert(asset.clone()), "duplicate asset {asset}");
+            }
+        }
+    }
+
+    struct ModelFileServer {
+        base_url: String,
+        stop: Arc<AtomicBool>,
+        handle: Option<thread::JoinHandle<()>>,
+    }
+
+    impl Drop for ModelFileServer {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            if let Some(handle) = self.handle.take() {
+                let _ = handle.join();
+            }
+            std::env::remove_var("VOXEN_TRANSLATION_MODEL_BASE_URL");
+        }
+    }
+
+    fn spawn_model_file_server(model_root: &Path, model_id: &str) -> ModelFileServer {
+        use std::io::{Read, Write};
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let addr = listener.local_addr().expect("addr");
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_thread = Arc::clone(&stop);
+        let root = model_root.to_path_buf();
+        let model = model_id.to_string();
+        let handle = thread::spawn(move || {
+            let mut buffer = [0u8; 4096];
+            while !stop_thread.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                        let read = stream.read(&mut buffer).unwrap_or(0);
+                        let request = String::from_utf8_lossy(&buffer[..read]);
+                        let path = request
+                            .lines()
+                            .next()
+                            .and_then(|line| line.split_whitespace().nth(1))
+                            .unwrap_or("");
+                        let prefix = format!("/{model}__");
+                        if let Some(filename) = path.strip_prefix(&prefix) {
+                            if filename.contains('/')
+                                || filename.contains('\\')
+                                || filename.contains("..")
+                            {
+                                let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                continue;
+                            }
+                            let file_path = root.join(&model).join(filename);
+                            match fs::read(&file_path) {
+                                Ok(body) => {
+                                    let header = format!(
+                                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\nContent-Type: application/octet-stream\r\n\r\n",
+                                        body.len()
+                                    );
+                                    let _ = stream.write_all(header.as_bytes());
+                                    let _ = stream.write_all(&body);
+                                    let _ = stream.flush();
+                                }
+                                Err(_) => {
+                                    let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                }
+                            }
+                        } else {
+                            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        ModelFileServer {
+            base_url: format!("http://{addr}"),
+            stop,
+            handle: Some(handle),
+        }
+    }
+
+    #[test]
+    #[ignore = "requires installed OPUS-MT models and staged native runtime; serves a model directory on localhost"]
+    fn translation_model_downloads_verifies_initializes_and_never_overwrites() {
+        let model_root = std::env::var_os("VOXEN_TRANSLATION_MODELS_DIR")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("LOCALAPPDATA")
+                    .map(PathBuf::from)
+                    .map(|local| local.join("VoxenTranslationModels"))
+            })
+            .expect("LOCALAPPDATA or VOXEN_TRANSLATION_MODELS_DIR");
+        let descriptor =
+            crate::models::translation_descriptor("opus-mt-en-zh").expect("catalog descriptor");
+        assert!(model_root.join(&descriptor.filename).is_dir());
+        // Optional override lets this same production download/verify/initialize
+        // path be exercised against the real published GitHub Release.
+        let server =
+            if let Ok(remote_base) = std::env::var("VOXEN_TRANSLATION_TEST_REMOTE_BASE_URL") {
+                std::env::set_var("VOXEN_TRANSLATION_MODEL_BASE_URL", remote_base);
+                None
+            } else {
+                let local = spawn_model_file_server(&model_root, &descriptor.id);
+                std::env::set_var("VOXEN_TRANSLATION_MODEL_BASE_URL", &local.base_url);
+                Some(local)
+            };
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut paths = AppPaths::from_dirs(tmp.path().join("config"), tmp.path().join("data"));
+        paths.ensure_directories().expect("dirs");
+        paths.translation_models_dir = tmp.path().join("translation-models");
+        fs::create_dir_all(&paths.translation_models_dir).unwrap();
+        let sink = Arc::new(crate::events::RecordingEventSink::new());
+        let shared: crate::events::SharedEventSink =
+            Arc::clone(&sink) as crate::events::SharedEventSink;
+        let manager = ModelDownloadManager::new(shared, paths.clone());
+        let dest_dir = paths.translation_models_dir.join(&descriptor.filename);
+        manager
+            .start(&descriptor, dest_dir.clone())
+            .expect("start translation download");
+        let deadline = Instant::now() + Duration::from_secs(180);
+        loop {
+            let last = manager.last_event(&descriptor.id);
+            if last.as_ref().is_some_and(|event| {
+                matches!(
+                    event.phase,
+                    DownloadPhase::Installed | DownloadPhase::Failed | DownloadPhase::Cancelled
+                )
+            }) {
+                let event = last.expect("last event");
+                assert_eq!(
+                    event.phase,
+                    DownloadPhase::Installed,
+                    "download failed: {} ({:?})",
+                    event.message,
+                    event.error_code
+                );
+                break;
+            }
+            assert!(Instant::now() < deadline, "translation download timed out");
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(dest_dir.is_dir());
+        assert!(!partial_path(&dest_dir).exists());
+        let verification = crate::models::verify_translation_model(&descriptor, &dest_dir);
+        assert!(verification.valid, "{}", verification.message);
+        // Every downloaded file matches the source bytes.
+        for file in &descriptor.files {
+            assert_eq!(
+                fs::read(dest_dir.join(&file.filename)).unwrap(),
+                fs::read(model_root.join(&descriptor.filename).join(&file.filename)).unwrap(),
+                "{}",
+                file.filename
+            );
+        }
+
+        // A second download must refuse to overwrite the existing directory.
+        thread::sleep(Duration::from_millis(100));
+        let second = manager
+            .start(&descriptor, dest_dir.clone())
+            .expect("start duplicate translation download");
+        assert_eq!(second.phase, DownloadPhase::Downloading);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(event) = manager.last_event(&descriptor.id) {
+                if event.at_ms >= second.at_ms
+                    && matches!(
+                        event.phase,
+                        DownloadPhase::Failed | DownloadPhase::Installed
+                    )
+                {
+                    assert_eq!(event.phase, DownloadPhase::Failed);
+                    assert_eq!(event.error_code.as_deref(), Some("model_directory_exists"));
+                    break;
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "duplicate download did not finish"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(crate::models::verify_translation_model(&descriptor, &dest_dir).valid);
+        drop(manager);
+        drop(server);
     }
 }

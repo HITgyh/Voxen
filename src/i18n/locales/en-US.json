@@ -575,7 +575,8 @@
       "subtitles": "Subtitles",
       "shortcuts": "Shortcuts",
       "storage": "Storage",
-      "about": "About"
+      "about": "About",
+      "translation": "Translation"
     },
     "appearance": {
       "eyebrow": "Appearance"
@@ -593,7 +594,7 @@
       "title": "Interface language",
       "subtitle": "Choose the language used by Voxen windows, tray menu, dialogs and notifications.",
       "label": "Application language",
-      "hint": "Interface language only. It does not change the recognition language and never translates recognized transcript text.",
+      "hint": "Interface language only. It does not change the recognition language or automatically translate recognized text.",
       "applyHint": "The interface language switches immediately and synchronizes across all windows, tray and Quick Panel once saved."
     },
     "recognition": {
@@ -602,7 +603,7 @@
       "subtitle": "Choose the spoken language to recognize and the inference backend. Manual English uses the existing English model; Simplified Chinese, Japanese, German, Portuguese, French, Spanish and Korean use Nemotron 3.5. Manage downloads in Model Manager.",
       "language": "Recognition language",
       "english": "English",
-      "languageHint": "Model routing is explicit: English uses Nemotron Speech Streaming EN 0.6B; Simplified Chinese, Japanese, German, Portuguese, French, Spanish and Korean use Nemotron 3.5 ASR Streaming 0.6B. Transcripts stay in the spoken language — no translation.",
+      "languageHint": "Model routing is explicit: English uses Nemotron Speech Streaming EN 0.6B; Simplified Chinese, Japanese, German, Portuguese, French, Spanish and Korean use Nemotron 3.5 ASR Streaming 0.6B. Transcripts stay in the spoken language; optional local translation is configured in Settings → Translation.",
       "model": "ASR model",
       "auto": "Automatic — {name}",
       "modelHint": "The routed model is selected by the recognition language. Download, verify, load or remove models in Model Manager.",
@@ -798,7 +799,7 @@
       "settingsDir": "Settings directory",
       "dataDir": "Data directory",
       "localDb": "Local database",
-      "notice": "Voxen performs speech recognition and transcript storage on this PC. There is no cloud sync, no remote transcription, no general-purpose language model, no online translation and no speaker diarization. Audio capture never falls back to a microphone or system-wide loopback. Third-party components and licenses are listed in THIRD_PARTY_NOTICES.md."
+      "notice": "Voxen performs speech recognition, optional local translation and transcript storage on this PC. There is no cloud sync, remote transcription, general-purpose language model, online translation or speaker diarization. Audio capture never falls back to a microphone or system-wide loopback. Third-party components and licenses are listed in THIRD_PARTY_NOTICES.md."
     }
   },
   "models": {
@@ -874,7 +875,11 @@
     "stopRemoveTitle": "Stop transcription before removing a model file.",
     "acceptFirstTitle": "Accept the license before downloading",
     "activeForLanguage": "Active",
-    "activeForLanguageHint": "Selected automatically by the current recognition language."
+    "activeForLanguageHint": "Selected automatically by the current recognition language.",
+    "corrupt": "Corrupt",
+    "translationSupported": "Native translation",
+    "corruptNotice": "The model directory failed file or tokenizer verification. Remove it and download it again in Model Manager.",
+    "translationSizeMismatchNotice": "The translation model directory is incomplete or has an unexpected size (expected {size}). Remove it and download it again in Model Manager."
   },
   "vocab": {
     "eyebrow": "Vocabulary",
@@ -1313,5 +1318,32 @@
     "appliesNextSession": "Applies to the next transcription session.",
     "recordingLock": "Stop transcription to change the recognition language. This session keeps its language.",
     "missingModel": "The model needed for {language} ({model}) is not installed or its license is not accepted. Open Model Manager to download it or accept its license. Voxen will not silently fall back to another model."
+  },
+  "translation": {
+    "toggle": "Translation",
+    "toggleHint": "Optional local English/Japanese/German/Portuguese/French/Spanish → Simplified Chinese translation of finalized live segments. Never delays speech recognition.",
+    "displayMode": "Subtitle display mode",
+    "modeOriginal": "Original",
+    "modeBilingual": "Bilingual",
+    "modeTranslation": "Translation",
+    "displayModeHint": "Applied when translation is enabled. Original transcript text is always preserved.",
+    "settingsTitle": "Optional local translation",
+    "settingsSubtitle": "Translate finalized live transcript segments to Simplified Chinese with local OPUS-MT models on CPU. Translation is off by default and never blocks speech recognition.",
+    "settingsToggleDesc": "Enable local translation for the selected recognition language. Required models must be downloaded and verified first.",
+    "settingsNotice": "Translation runs locally with CTranslate2 CPU INT8 on four threads. Chinese source text is passed through unchanged; Korean translation is not available. Model weights are downloaded separately in Model Manager and are never bundled with Voxen.",
+    "unavailableHint": "Translation is unavailable for the selected recognition language until its required models are downloaded, verified and initialized.",
+    "languageNotAvailable": "Translation is not available for {language}. Korean translation is not supported. Recognition continues normally.",
+    "missingModels": "Required translation model(s) are not ready: {models}. Download or verify them in Model Manager.",
+    "openModelEntry": "Open {model}",
+    "openModelManager": "Open Model Manager",
+    "notAvailable": "Not available",
+    "ready": "Ready",
+    "unavailable": "Models required",
+    "passthroughHint": "Chinese passthrough (no model)",
+    "routeFor": "Translation route for {language}",
+    "backend": "Backend",
+    "runtime": "Runtime",
+    "requiredModels": "Required models:",
+    "segmentFailed": "Translation failed for this segment; original text is shown."
   }
 }

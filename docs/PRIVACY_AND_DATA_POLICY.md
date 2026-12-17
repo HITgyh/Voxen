@@ -43,11 +43,12 @@ profile location.
 
 ## Network operations
 
-- **Model downloads:** When the user accepts the model license and starts a download in Model
-  Manager, Voxen fetches the model from configured public URLs (ModelScope mirror / Hugging Face
-  as recorded in the model registry) using HTTPS (`reqwest` with rustls). Downloads use `.partial`
-  temporary files and are verified by size and SHA-256 before installation. The user can cancel at
-  any time.
+- **Model downloads:** When the user accepts a required model license and starts a download in
+  Model Manager, Voxen fetches the model from configured public URLs (ModelScope mirror / Hugging
+  Face for ASR models; pinned Voxen translation-model package URLs for optional OPUS-MT models)
+  using HTTPS (`reqwest` with rustls). Downloads use `.partial` temporary files and are verified
+  by size and SHA-256 before installation. Optional translation runs locally on CPU and sends no
+  transcript text to any service. The user can cancel downloads at any time.
 - **No background network traffic:** Voxen does not send transcripts, audio, diagnostics, or
   identifiers anywhere. There is no auto-update check in this version.
 - **Installer dependencies:** The NSIS installer bundles the required NeMo-Speech.cpp/ONNX/VAD

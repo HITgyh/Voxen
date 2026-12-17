@@ -96,6 +96,37 @@ Assert-FileExists (Join-Path $resourcesRoot "vad\SILERO_VAD_LICENSE.txt") "Siler
 Assert-FileExists (Join-Path $resourcesRoot "onnxruntime\onnxruntime.dll") "ONNX Runtime DLL"
 Assert-FileExists (Join-Path $resourcesRoot "onnxruntime\ONNXRUNTIME_LICENSE.txt") "ONNX Runtime license"
 
+$translationRuntimeDir = Join-Path $resourcesRoot "translation"
+foreach ($file in @(
+    "voxen_translation_bridge.dll",
+    "ctranslate2.dll",
+    "libiomp5md.dll",
+    "CTRANSLATE2_LICENSE.txt",
+    "SENTENCEPIECE_LICENSE.txt",
+    "INTEL_OPENMP_NOTICE.txt",
+    "THIRD_PARTY_NOTICES.md"
+)) {
+    Assert-FileExists (Join-Path $translationRuntimeDir $file) "native translation runtime ($file)"
+}
+$translationDlls = Get-ChildItem -LiteralPath $translationRuntimeDir -File -Filter "*.dll"
+$forbiddenTranslationDlls = @("nvcuda.dll", "cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll", "cudnn64_9.dll")
+foreach ($dll in $translationDlls) {
+    if ($forbiddenTranslationDlls -contains $dll.Name.ToLowerInvariant()) {
+        throw "CUDA runtime DLL must not be bundled with the CPU translation backend: $($dll.FullName)"
+    }
+}
+$expectedTranslationHashes = @{
+    "voxen_translation_bridge.dll" = (Get-Content -Raw (Join-Path $RepoRoot "src-tauri/target/translation-bridge.sha256")).Trim()
+    "ctranslate2.dll" = "14b6670714bd7969e6d2f310ee46a2b3901b77e317e1d75d62870401a00823df"
+    "libiomp5md.dll" = "982233366b0afcda1e0f55a0b134097e35b779613f54ddb69e685e6cd06b755f"
+}
+foreach ($name in $expectedTranslationHashes.Keys) {
+    $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $translationRuntimeDir $name)).Hash.ToLowerInvariant()
+    if ($actualHash -ne $expectedTranslationHashes[$name]) {
+        throw "Translation runtime hash mismatch for $name`: expected $($expectedTranslationHashes[$name]), got $actualHash"
+    }
+}
+
 $nemoRoot = Join-Path $resourcesRoot "nemo-speech"
 $nemoBin = Join-Path $nemoRoot "bin"
 foreach ($dll in $requiredNemoDlls) {
@@ -118,6 +149,13 @@ $bundledResourcesRoot = Join-Path $RepoRoot "src-tauri\target\release"
 foreach ($relative in @(
     "vad\silero_vad.onnx",
     "onnxruntime\onnxruntime.dll",
+    "translation\voxen_translation_bridge.dll",
+    "translation\ctranslate2.dll",
+    "translation\libiomp5md.dll",
+    "translation\CTRANSLATE2_LICENSE.txt",
+    "translation\SENTENCEPIECE_LICENSE.txt",
+    "translation\INTEL_OPENMP_NOTICE.txt",
+    "translation\THIRD_PARTY_NOTICES.md",
     "nemo-speech\bin\nemo_speech_asr_c.dll",
     "nemo-speech\bin\ggml-cuda.dll",
     "nemo-speech\bin\cublas64_13.dll",
@@ -128,6 +166,12 @@ foreach ($relative in @(
     Assert-FileExists (Join-Path $bundledResourcesRoot $relative) "bundled release resource ($relative)"
 }
 Assert-NoModelWeights -Root (Join-Path $bundledResourcesRoot "nemo-speech")
+Assert-NoModelWeights -Root (Join-Path $bundledResourcesRoot "translation")
+foreach ($name in $expectedTranslationHashes.Keys) {
+    if ((Get-FileHash (Join-Path $bundledResourcesRoot "translation/$name")).Hash -ne $expectedTranslationHashes[$name]) {
+        throw "Bundled translation DLL differs from staged build: $name"
+    }
+}
 
 Write-Host "==> Verifying application executable" -ForegroundColor Cyan
 $appExe = Join-Path $RepoRoot "src-tauri\target\release\voxen.exe"
@@ -160,6 +204,13 @@ foreach ($requiredNsiEntry in @(
     "voxen.exe",
     "vad\silero_vad.onnx",
     "onnxruntime\onnxruntime.dll",
+    "translation\voxen_translation_bridge.dll",
+    "translation\ctranslate2.dll",
+    "translation\libiomp5md.dll",
+    "translation\CTRANSLATE2_LICENSE.txt",
+    "translation\SENTENCEPIECE_LICENSE.txt",
+    "translation\INTEL_OPENMP_NOTICE.txt",
+    "translation\THIRD_PARTY_NOTICES.md",
     "nemo-speech\bin\nemo_speech_asr_c.dll",
     "nemo-speech\bin\nemo_speech_asr.dll",
     "nemo-speech\bin\ggml-cuda.dll",

@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build-and-release:
-    name: Validate, build NSIS installer and publish release
+    name: Validate and publish release
     runs-on: windows-latest
     defaults:
       run:
@@ -94,13 +94,20 @@ jobs:
       - name: Repository quality gate script
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
 
+      - name: Compile and stage verified translation runtime for binary releases
+        if: github.ref_name != 'v0.3.0'
+        run: pwsh -NoProfile -File scripts/stage-translation-runtime.ps1
+
       - name: Stage verified NeMo-Speech.cpp runtime for installer bundling
+        if: github.ref_name != 'v0.3.0'
         run: pwsh -NoProfile -File scripts/stage-nemo-runtime.ps1
 
       - name: Build Windows x64 NSIS installer
+        if: github.ref_name != 'v0.3.0'
         run: npm run tauri build -- --bundles nsis
 
       - name: Verify installer, runtime contents and SHA-256 checksums
+        if: github.ref_name != 'v0.3.0'
         run: pwsh -NoProfile -File scripts/verify-release.ps1 -Tag "$env:GITHUB_REF_NAME"
 
       - name: Create draft GitHub Release for the tag
@@ -110,7 +117,12 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $tag = "${{ github.ref_name }}"
-          $createArgs = @("release", "create", $tag, "--repo", $env:GH_REPO, "--draft", "--verify-tag", "--title", "Voxen $tag", "--generate-notes")
+          $createArgs = @("release", "create", $tag, "--repo", $env:GH_REPO, "--draft", "--verify-tag", "--title", "Voxen $tag")
+          if ($tag -eq "v0.3.0") {
+            $createArgs += @("--notes-file", "docs/releases/v0.3.0.md")
+          } else {
+            $createArgs += "--generate-notes"
+          }
           if ($tag -match "-") {
             $createArgs += "--prerelease"
             Write-Host "Creating prerelease draft for $tag"
@@ -124,6 +136,7 @@ jobs:
           gh release view $tag --repo $env:GH_REPO --json isDraft,tagName
 
       - name: Upload verified installer and checksums to draft release
+        if: github.ref_name != 'v0.3.0'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -157,6 +170,12 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $tag = "${{ github.ref_name }}"
+          if ($tag -eq "v0.3.0") {
+            $draft = gh release view $tag --repo $env:GH_REPO --json isDraft,assets | ConvertFrom-Json
+            if ($LASTEXITCODE -or !$draft.isDraft -or $draft.assets.Count -ne 0) {
+              throw "Expected a source-only draft with no uploaded binaries."
+            }
+          }
           & gh release edit $tag --repo $env:GH_REPO --draft=false
           if ($LASTEXITCODE -ne 0) {
             throw "gh release edit --draft=false failed with exit code $LASTEXITCODE"
@@ -167,7 +186,7 @@ jobs:
           Write-Host "Assets: $(@($view.assets | ForEach-Object { $_.name }) -join ', ')"
 
       - name: Failure summary and unpublished draft cleanup
-        if: failure()
+        if: failure() && github.ref_name != 'v0.3.0'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

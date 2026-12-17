@@ -1,9 +1,11 @@
+import { acceptsTranslation } from "../services/translation";
 import { useEffect, useReducer } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   getCaptureStatus,
   type CaptureStatus,
   type TranscriptEvent,
+  type TranslationEvent,
 } from "../services/tauri";
 
 const MAX_FINALS = 64;
@@ -12,6 +14,7 @@ export interface OverlayTranscriptState {
   sessionId: string | null;
   finals: TranscriptEvent[];
   partial: TranscriptEvent | null;
+  translations: Record<string, TranslationEvent>;
   lastSeq: number;
   captureState: CaptureStatus["state"] | "unknown";
   captureError: { code: string; message: string } | null;
@@ -19,12 +22,14 @@ export interface OverlayTranscriptState {
 
 type Action =
   | { type: "transcript"; event: TranscriptEvent }
+  | { type: "translation"; event: TranslationEvent }
   | { type: "capture"; status: CaptureStatus };
 
 const initialState: OverlayTranscriptState = {
   sessionId: null,
   finals: [],
   partial: null,
+  translations: {},
   lastSeq: 0,
   captureState: "unknown",
   captureError: null,
@@ -42,6 +47,7 @@ function reduceTranscript(
         sessionId: event.sessionId,
         finals: [],
         partial: null,
+        translations: {},
         lastSeq: 0,
       };
   if (event.seq > 0 && event.seq < base.lastSeq) {
@@ -81,6 +87,18 @@ function reducer(state: OverlayTranscriptState, action: Action): OverlayTranscri
   switch (action.type) {
     case "transcript":
       return reduceTranscript(state, action.event);
+    case "translation": {
+      const event = action.event;
+      if (state.sessionId && state.sessionId !== event.sessionId) {
+        return state;
+      }
+      if (!acceptsTranslation(state, event)) return state;
+      return {
+        ...state,
+        sessionId: state.sessionId ?? event.sessionId,
+        translations: { ...state.translations, [event.segmentId]: event },
+      };
+    }
     case "capture": {
       const status = action.status;
       return {
@@ -120,6 +138,9 @@ export function useOverlayTranscript(): OverlayTranscriptState {
       };
       await register<TranscriptEvent>("transcript-event", (payload) =>
         dispatch({ type: "transcript", event: payload }),
+      );
+      await register<TranslationEvent>("translation-event", (payload) =>
+        dispatch({ type: "translation", event: payload }),
       );
       await register<CaptureStatus>("capture-status", (payload) =>
         dispatch({ type: "capture", status: payload }),

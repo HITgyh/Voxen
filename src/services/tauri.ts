@@ -35,6 +35,7 @@ export interface InferenceSettings {
 }
 
 export type SubtitleDisplayMode = "captions" | "transcript";
+export type TranslationDisplayMode = "original" | "bilingual" | "translation";
 export type SubtitleTextAlign = "left" | "center" | "right";
 export type SubtitleVerticalAlign = "top" | "center" | "bottom";
 
@@ -119,6 +120,10 @@ export interface AppSettings {
   vocabulary: VocabularySettings;
   window: WindowSettings;
   onboarding: OnboardingSettings;
+  /** Optional local translation; disabled by default and independent of ASR. */
+  translationEnabled: boolean;
+  /** Original / Bilingual / Translation display while translation is enabled. */
+  subtitleDisplayMode: TranslationDisplayMode;
 }
 
 export interface AppInfo {
@@ -214,7 +219,14 @@ export interface ModelSource {
   url: string;
 }
 
-export type ModelInstallState = "installed" | "missing" | "size_mismatch";
+export type ModelInstallState = "installed" | "missing" | "size_mismatch" | "corrupt";
+export type ModelKind = "asr" | "translation";
+
+export interface ModelFileInfo {
+  filename: string;
+  sizeBytes: number;
+  sha256: string;
+}
 
 export interface ModelInfo {
   id: string;
@@ -232,6 +244,8 @@ export interface ModelInfo {
   filename: string;
   sources: ModelSource[];
   notes: string;
+  kind: ModelKind;
+  files: ModelFileInfo[];
   installed: boolean;
   status: ModelInstallState;
   path: string | null;
@@ -708,6 +722,7 @@ export interface TranscriptSegmentDetail {
   editedText: string | null;
   isEdited: boolean;
   textSource: "original" | "corrected" | "edited" | string;
+  translatedText: string | null;
   words: TranscriptWordDetail[];
 }
 
@@ -962,5 +977,54 @@ export const openQuickPanelPage = (page: string) =>
   invoke<void>("open_quick_panel_page", { page });
 
 
-export const openSettingsSection = (section: string) =>
-  invoke<void>("open_settings_section", { section });
+export const openSettingsSection = (section: string, modelId?: string) =>
+  invoke<void>("open_settings_section", { section, modelId: modelId ?? null });
+
+
+// ---------- Phase T2: optional native local translation ----------
+
+export interface TranslationErrorInfo {
+  code: string;
+  message: string;
+}
+
+export type TranslationStatusKind = "completed" | "failed" | "skipped";
+
+export interface TranslationEvent {
+  revisionId: number;
+  isFinal: boolean;
+  sessionId: string;
+  segmentId: string;
+  segmentIndex: number;
+  sourceLanguage: string;
+  targetLanguage: string;
+  originalText: string;
+  translatedText: string | null;
+  status: TranslationStatusKind;
+  passthrough: boolean;
+  route: string;
+  error: TranslationErrorInfo | null;
+  durationMs: number;
+  emittedAtMs: number;
+}
+
+export interface TranslationStatus {
+  enabled: boolean;
+  recognitionLanguage: string;
+  targetLanguage: string;
+  routeSupported: boolean;
+  passthrough: boolean;
+  available: boolean;
+  requiredModels: string[];
+  missingModels: string[];
+  corruptModels: string[];
+  runtimeAvailable: boolean;
+  runtimeVersion: string | null;
+  backend: string;
+  intraThreads: number;
+  loadedModels: string[];
+  lastError: TranslationErrorInfo | null;
+}
+
+export const getTranslationStatus = () =>
+  invoke<TranslationStatus>("get_translation_status");

@@ -147,6 +147,7 @@ pub async fn export_session(
     let options = ExportOptions {
         include_metadata: include_metadata.unwrap_or(true),
         include_timestamps: include_timestamps.unwrap_or(true),
+        include_translation: state.settings_snapshot().translation_enabled,
     };
     let default_name = export::suggested_filename(&detail, format);
     let filter_name = format.dialog_filter();
