@@ -470,6 +470,10 @@ impl OverlayManager {
     /// are created programmatically in setup after managed state is ready).
     pub fn restore_main_window(&self) -> Result<(), AppError> {
         let window_settings = self.app.state::<AppState>().settings_snapshot().window;
+        if self.app.config().identifier == "com.voxen.lite" {
+            // Full-edition restoration enforces a 1024 x 680 minimum.
+            return Ok(());
+        }
         restore_main_window_geometry(&self.app, &window_settings, Some(&self.applying_main))
     }
 

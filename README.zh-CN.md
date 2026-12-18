@@ -27,6 +27,16 @@ Voxen 是一款本地优先的 Windows 桌面应用，用于实时多语言语�
 
 > **当前状态：** v0.3.1 开发版（Windows x64）。Windows 11 x64 是受支持的目标平台，也是唯一完成实机验证的平台。**不支持 macOS**。已验证与未验证的配置请参见[硬件要求](#硬件要求)、[docs/HARDWARE_VALIDATION_REPORT.md](docs/HARDWARE_VALIDATION_REPORT.md)（Phase 9）以及 [validation/phase10/README.md](validation/phase10/README.md)（Phase 10 多语言验证）。
 
+## 选择版本
+
+| 版本 | 适合场景 | Windows x64 安装包 |
+| --- | --- | --- |
+| Voxen 标准版 | 实时转录、历史查询、字幕导出 | `Voxen_<版本>_x64-setup.exe` |
+| Voxen Lite | 看视频、直播时只需要浮动字幕，不保存转录历史 | `Voxen-Lite_<版本>_x64-setup.exe` |
+
+在[发行页](https://github.com/HITgyh/Voxen/releases)选择同一版本下的一个安装包，按文件名核对 `SHA256SUMS.txt` 中对应的一行。早期版本可能只提供标准版。
+两版使用相同的本地识别和翻译引擎。Lite 精简了操作界面，硬件要求相同。[Lite 使用指南](docs/LITE.md)
+
 ## 产品定位
 
 Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例如正在播放课程、会议或视频的浏览器）读取支持语言的实时字幕，无需把音频发送到云端，也不会捕获整个桌面的声音。它仍处于早期阶段：未签名的安装包可能触发 Windows SmartScreen / Smart App Control 警告，部分硬件/音频配置以及多语言性能/内存表现仍在验证中（见下文）。
@@ -34,7 +44,7 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 ## 主要功能
 
 - **本地实时多语言转录（手动选择语言）**：通过 Rust FFI 调用 NeMo-Speech.cpp v0.3.1 C ABI：英语使用 Nemotron Streaming EN 0.6B Q8_0；简体中文、日语、德语、葡萄牙语、法语、西班牙语、韩语使用 Nemotron 3.5 ASR Streaming 0.6B Q8_0，并传入显式的语言专用提示。不提供自动语言检测。支持 CUDA 加速（已在 RTX 4060 Ti 8 GB 上验证）和显式 CPU 回退。详见 [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md)。
-- **可选本地翻译**：默认关闭。通过已验证的 C ABI 桥接调用原生 CTranslate2 4.9.3 CPU INT8（4 线程），使用独立的有界 FIFO 翻译工作线程，ASR 永不等待翻译。临时译文约每 300 毫秒原位更新，仅保存最终译文；中文原样直通且不加载模型；不提供韩语翻译。可在实时转录或“设置 → 翻译”中启用；显示模式包括原文、双语（启用时默认）和译文。详见 [docs/releases/v0.3.1.md](docs/releases/v0.3.0.md)。
+- **可选本地翻译**：默认关闭。通过已验证的 C ABI 桥接调用原生 CTranslate2 4.9.3 CPU INT8（4 线程），使用独立的有界 FIFO 翻译工作线程，ASR 永不等待翻译。临时译文约每 300 毫秒原位更新，仅保存最终译文；中文原样直通且不加载模型；不提供韩语翻译。可在实时转录或“设置 → 翻译”中启用；显示模式包括原文、双语（启用时默认）和译文。详见 [docs/releases/v0.3.1.md](docs/releases/v0.3.1.md)。
 - **按应用捕获音频**：基于 Windows WASAPI Process Loopback，仅捕获所选应用及其子进程。Voxen **绝不**回退到系统全局音频、麦克风、虚拟音频设备或其他应用。
 - **音频设备变化监测与恢复**：使用原生 `IMMNotificationClient` 检测设备变化，对 Process Loopback 进行探测验证和必要重建，采用有限重试、明确恢复状态和音频缺口统计，同时保留会话与已加载的 ASR 运行时。
 - **临时与最终转录**：使用 Silero VAD v5（ONNX Runtime，CPU）进行语音分段（含前后缓冲和端点静音）；临时文本原地更新，已确认的最终片段不可变。
@@ -101,7 +111,7 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 请仅从官方仓库 Releases 页面下载 Voxen：
 **https://github.com/HITgyh/Voxen/releases**
 
-> [下载 Windows 安装包与校验文件](https://github.com/HITgyh/Voxen/releases/tag/v0.3.0)。需要翻译时在安装向导选择 **Yes**，从 PyPI 下载 Intel OpenMP。向导会校验 SHA-256，显示许可供确认后安装。静默安装会跳过该步骤。断网或跳过后可重新运行安装程序。语言模型需在模型管理器单独下载。自行构建请克隆仓库以获取 ONNX Runtime，并参考[发布指南](docs/RELEASE_GUIDE.md)。
+> [下载 Windows 安装包与校验文件](https://github.com/HITgyh/Voxen/releases/latest)。需要翻译时在安装向导选择 **Yes**，从 PyPI 下载 Intel OpenMP。向导会校验 SHA-256，显示许可供确认后安装。静默安装会跳过该步骤。断网或跳过后可重新运行安装程序。语言模型需在模型管理器单独下载。自行构建请克隆仓库以获取 ONNX Runtime，并参考[发布指南](docs/RELEASE_GUIDE.md)。
 
 1. 下载对应版本的 Windows 安装包（例如 `Voxen_0.1.1_x64-setup.exe`）以及 `SHA256SUMS.txt`。
 2. 在 PowerShell 中校验 SHA-256：

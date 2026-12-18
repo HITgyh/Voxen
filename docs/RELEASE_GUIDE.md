@@ -2,8 +2,8 @@
 
 Voxen releases are produced by a tag-triggered GitHub Actions workflow that runs on
 `windows-latest`. Pushing a valid version tag builds the exact tagged commit, runs quality checks,
-stages the verified NeMo-Speech.cpp runtime, builds the NSIS installer, verifies required files and
-checksums, and publishes a GitHub Release with the installer and `SHA256SUMS.txt`.
+stages the verified NeMo-Speech.cpp runtime, builds both NSIS installers, verifies required files and
+checksums, and publishes a GitHub Release with both installers and `SHA256SUMS.txt`.
 
 ## 1. Version convention
 
@@ -72,15 +72,13 @@ $tag = "v" + (Get-Content package.json -Raw | ConvertFrom-Json).version
 pwsh -NoProfile -File scripts/windows-installer/build.ps1 -Tag $tag -OutputDir "src-tauri/target/local-$tag"
 ```
 
-Expected outputs:
+The local command above stages three files under the specified output directory. The tag workflow uses `release-assets/` by default.
 
-- `src-tauri/target/release/voxen.exe` — Windows x64 application executable
-- `src-tauri/target/release/bundle/nsis/Voxen_<version>_x64-setup.exe`
-- `release-assets/Voxen_<version>_x64-setup.exe`
-- `release-assets/SHA256SUMS.txt` (one line: `<lowercase sha256>  <installer filename>`)
+- `Voxen_<version>_x64-setup.exe`
+- `Voxen-Lite_<version>_x64-setup.exe`
+- `SHA256SUMS.txt` with one lowercase SHA-256 and filename per installer, separated by two spaces.
 
-Installer filename is deterministic from Tauri's `productName` (`Voxen`) and version:
-`Voxen_<version>_x64-setup.exe`.
+Standard builds in `src-tauri/target/release`. Lite builds in `src-tauri/target/lite/release` using the same version and a distinct identifier and executable. The staging script changes the space in the Lite installer filename to a hyphen. Use a fresh output directory for each tag. See [Lite](LITE.md) for product differences.
 
 Local staging contents are ignored by Git. You can remove `src-tauri/resources/nemo-speech/{bin,share}`
 and `release-assets/` afterwards if desired.
@@ -118,29 +116,30 @@ Pushing the tag triggers `.github/workflows/release.yml`.
 6. Runs `scripts/stage-nemo-runtime.ps1` to download the official v0.3.1 Windows x64 CUDA archive,
    verify SHA-256 `bb10ec6d...84279`, and copy required DLLs + license/notice/CUDA EULA files into
    `src-tauri/resources/nemo-speech`.
-7. Builds the x64 installer via `scripts/windows-installer/build.ps1`. The online OpenMP hook replaces the development DLL for packaging.
-8. Runs `scripts/verify-release.ps1 -OnlineOpenMP -Tag <tag>`:
+7. Builds both x64 installers via `scripts/windows-installer/build.ps1`. The online OpenMP hook replaces the development DLL for packaging.
+8. Runs `scripts/verify-release.ps1 -OnlineOpenMP -Tag <tag>` for Standard, then repeats with `-Lite`:
    - required NeMo/CUDA/VAD/ONNX resources and licenses exist,
    - no `.gguf`/model weights are staged or referenced by the NSIS script,
-   - `voxen.exe` is x64 PE and its version metadata matches the release,
+   - each executable (`voxen.exe` or `voxen-lite.exe`) is x64 PE and its version metadata matches the release,
    - installer exists at the deterministic expected name, is marked x64, and generated NSIS script
      contains the required runtime files/licenses,
    - copies installer to `release-assets/` and writes/verifies `SHA256SUMS.txt`.
-9. Installs silently into a new runner directory, checks installed files and tests the Intel download in verification-only mode. Verify interactive consent, cancellation, offline retry, upgrade, uninstall, WebView2 and MSVC on a clean Windows system separately.
-10. Creates a draft using docs/releases/<tag>.md when present or generated notes otherwise. Uploads the installer and checksums and verifies their names and hashes.
+9. Installs each edition silently into a separate runner directory, checks installed files and tests the Intel download in verification-only mode. Verify interactive consent, cancellation, offline retry, upgrade, uninstall, WebView2 and MSVC on a clean Windows system separately.
+10. Creates a draft using docs/releases/<tag>.md when present or generated notes otherwise. Uploads both installers and checksums and verifies their names and hashes.
 11. Checks the remote tag again before publishing. Failed drafts are retained for inspection.
-12. Downloads both public files again and compares their hashes to the local outputs.
+12. Downloads all three public files again and compares their hashes to the local outputs.
 
 ## 6. Expected release assets
 
 | Asset | Description |
 |---|---|
 | `Voxen_<version>_x64-setup.exe` | Windows x64 NSIS per-user installer. Bundles the app executable, Silero VAD ONNX, ONNX Runtime DLL, and staged NeMo-Speech.cpp/CUDA runtime DLLs + licenses. Does **not** include Nemotron/Parakeet model weights. |
-| `SHA256SUMS.txt` | SHA-256 checksum line for the installer. Verify with `Get-FileHash` or `sha256sum -c` after downloading both files. |
+| `Voxen-Lite_<version>_x64-setup.exe` | Windows x64 per-user installer for Lite. Same runtime checks and separate model downloads. |
+| `SHA256SUMS.txt` | Check the row for the downloaded edition with Get-FileHash, or download both installers and run sha256sum -c SHA256SUMS.txt. |
 
 ## 7. Signing and security
 
-- The current pipeline produces an **unsigned** installer. Windows SmartScreen may warn about an
+- The current pipeline produces **unsigned** installers. Windows SmartScreen may warn about an
   unknown publisher. No certificate or private key is created or committed.
 - Do not add certificates/signing keys to the repository or workflow logs. Code signing is future
   release infrastructure work.

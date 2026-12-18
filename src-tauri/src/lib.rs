@@ -66,7 +66,28 @@ impl AppState {
         paths.ensure_directories()?;
 
         let settings_store = SettingsStore::new(paths.settings_file.clone());
-        let settings = settings_store.load()?;
+        let mut settings = settings_store.load()?;
+        if paths
+            .config_dir
+            .file_name()
+            .is_some_and(|n| n == "com.voxen.lite")
+        {
+            let full = paths
+                .config_dir
+                .with_file_name("com.voxen.desktop")
+                .join("settings.json");
+            if let Some(previous) = std::fs::read(full)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<AppSettings>(&bytes).ok())
+            {
+                // Only carry over explicit confirmations for the same model IDs.
+                settings
+                    .onboarding
+                    .accepted_model_ids
+                    .extend(previous.onboarding.accepted_model_ids);
+                settings.sanitize();
+            }
+        }
         // Persist the normalized defaults on first launch so the file is always valid.
         settings_store.save(&settings)?;
 
@@ -212,9 +233,11 @@ pub fn run() {
             // Quick Panel initial state calls get_overlay_state, so create it
             // after OverlayManager is managed; its own manager is registered
             // immediately after creation.
-            create_configured_window(app, QUICK_PANEL_LABEL)?;
-            let quick_panel = QuickPanelManager::new(app.handle().clone())?;
-            app.manage(quick_panel);
+            if app.config().identifier != "com.voxen.lite" {
+                create_configured_window(app, QUICK_PANEL_LABEL)?;
+                let quick_panel = QuickPanelManager::new(app.handle().clone())?;
+                app.manage(quick_panel);
+            }
 
             match crate::tray::TrayManager::new(app.handle()) {
                 Ok(manager) => {
@@ -408,6 +431,30 @@ mod tests {
                 window["label"]
             );
         }
+    }
+
+    #[test]
+    fn lite_reuses_confirmed_models_without_copying_audio_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let full = dir.path().join("com.voxen.desktop");
+        std::fs::create_dir_all(&full).unwrap();
+        let mut previous = AppSettings::default();
+        previous.audio.application_id = Some("private".into());
+        previous
+            .onboarding
+            .accepted_model_ids
+            .push("nemotron-streaming-en-0.6b-q8_0".into());
+        SettingsStore::new(full.join("settings.json"))
+            .save(&previous)
+            .unwrap();
+        let lite = dir.path().join("com.voxen.lite");
+        let state = AppState::initialize(AppPaths::from_dirs(lite.clone(), lite)).unwrap();
+        let settings = state.settings_snapshot();
+        assert_eq!(
+            settings.onboarding.accepted_model_ids,
+            previous.onboarding.accepted_model_ids
+        );
+        assert!(settings.audio.application_id.is_none());
     }
 
     #[test]

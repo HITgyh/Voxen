@@ -51,7 +51,17 @@ const ACTIVE_STATES = [
 ];
 const RECONNECTING_STATES = ["device_changed", "reconnecting", "resuming"];
 
-export function QuickPanelApp() {
+export function QuickPanelApp({ lite }: { lite?: {
+  models: ModelsResponse | null;
+  openModels: () => void;
+  render: (props: {
+    settings: AppSettings;
+    controls: React.ReactNode;
+    active: boolean;
+    busy: boolean;
+    save: (patch: Partial<AppSettings>) => Promise<void>;
+  }) => React.ReactNode;
+} }) {
   const { t } = useTranslation();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [sources, setSources] = useState<ApplicationSource[]>([]);
@@ -160,7 +170,7 @@ export function QuickPanelApp() {
   const confirmedValid = Boolean(savedAppId && confirmedSource?.captureSupported);
   const sourceUnavailable = Boolean(savedAppId) && !confirmedValid;
 
-  const modelInfo = routedModelForSettings(models, settings?.recognitionLanguage);
+  const modelInfo = routedModelForSettings(lite?.models ?? models, settings?.recognitionLanguage);
   const licenseOk = Boolean(modelInfo && settings && isModelLicenseAccepted(modelInfo, settings));
   const modelUnavailable = Boolean(
     !modelInfo || !modelInfo.installed || !licenseOk || !modelInfo.inferenceSupported,
@@ -251,6 +261,7 @@ export function QuickPanelApp() {
     try {
       const snapshot = await startCapture(settings.audio.applicationId);
       setCapture(snapshot.status);
+      if (lite && !overlay?.visible) setOverlay(await showOverlay());
     } catch (cause) {
       setError(toAppError(cause).message);
     } finally {
@@ -345,13 +356,13 @@ export function QuickPanelApp() {
     primary = {
       label: t("quickPanel.v2.openModels"),
       disabled: false,
-      run: () => openQuickPanelSettings("models"),
+      run: lite?.openModels ?? (() => openQuickPanelSettings("models")),
     };
   } else if (asrError) {
     primary = {
       label: t("quickPanel.v2.retry"),
       disabled: false,
-      run: () => openQuickPanelDashboard(),
+      run: lite ? handleStart : () => openQuickPanelDashboard(),
     };
   } else if (captureErrorState) {
     primary = { label: t("quickPanel.v2.retry"), disabled: busy !== null, run: handleStart };
@@ -364,6 +375,54 @@ export function QuickPanelApp() {
   const selectValue = selectableSources.some((source) => source.applicationId === savedAppId)
     ? (savedAppId ?? "")
     : "";
+
+  if (lite) {
+    return lite.render({
+      settings, active: captureActive, busy: busy !== null,
+      save: async (patch) => {
+        if (busy) return;
+        setBusy("settings");
+        setError(null);
+        try {
+          setSettings(await saveSettings({ ...settings, ...patch }));
+        } catch (cause) {
+          setError(toAppError(cause).message);
+        } finally {
+          setBusy(null);
+        }
+      },
+      controls: <>
+        <header><strong>Voxen Lite</strong><span>{statusLabel}</span></header>
+        <label>{t("quickPanel.v2.selectSource")}
+          <select ref={sourceSelectRef} value={selectValue} disabled={captureActive || !!busy}
+            onFocus={() => void refreshSources()}
+            onChange={e => void handleSelectSource(e.target.value)}>
+            <option value="">{t("quickPanel.v2.selectSource")}</option>
+            {selectableSources.map(s => <option key={s.applicationId} value={s.applicationId}>
+              {friendlyApplicationName(s)}
+            </option>)}
+          </select>
+        </label>
+        <select aria-label={t("recognitionLanguage." + settings.recognitionLanguage)}
+          value={settings.recognitionLanguage} disabled={captureActive || !!busy}
+          onChange={e => void handleRecognitionLanguageChange(e.target.value)}>
+          {RECOGNITION_LANGUAGE_CODES.map(code =>
+            <option key={code} value={code}>{t("recognitionLanguage." + code)}</option>)}
+        </select>
+        {sourceUnavailable && <small>{t("quickPanel.v2.unavailable")}</small>}
+        {modelInfo && !licenseOk && <small>{t("models.acceptLicense")} · {modelInfo.name}</small>}
+        {(error || notice || captureErrorState || asrError) && <small role="alert">
+          {error || notice || capture?.lastError?.message || asr?.lastError?.message}
+        </small>}
+        <button className="lite-start" disabled={primary.disabled || !!busy}
+          onClick={() => void primary.run()}>{primary.label}</button>
+        <button className="lite-overlay" disabled={!overlay || !!busy}
+          onClick={() => void handleToggleOverlay()}>
+          {t(overlay?.visible ? "quickPanel.v2.hideSubtitles" : "quickPanel.v2.showSubtitles")}
+        </button>
+      </>,
+    });
+  }
 
   return (
     <div className="quick-panel quick-panel--minimal">

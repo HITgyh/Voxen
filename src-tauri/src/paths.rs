@@ -55,6 +55,18 @@ impl AppPaths {
         let resource_dir = app.path().resource_dir().ok();
         let translation_override = std::env::var_os("VOXEN_TRANSLATION_MODELS_DIR");
         let mut paths = Self::from_dirs(config_dir, data_dir);
+        if app.config().identifier == "com.voxen.lite" {
+            // Keep session rows out of the full edition's persistent library.
+            paths.database_file = PathBuf::from(":memory:");
+            if std::env::var_os("VOXEN_MODELS_DIR").is_none() {
+                paths.models_dir = app
+                    .path()
+                    .data_dir()
+                    .map_err(|e| AppError::io("Failed to resolve shared models", e))?
+                    .join("com.voxen.desktop")
+                    .join("models");
+            }
+        }
         paths.resource_dir = resource_dir;
         if translation_override.is_none() {
             let local = std::env::var_os("LOCALAPPDATA")

@@ -274,6 +274,10 @@ impl TrayManager {
             ],
         )
         .map_err(|error| AppError::internal(format!("Tray menu error: {error}")))?;
+        if app.config().identifier == "com.voxen.lite" {
+            menu.remove(&quick_panel)
+                .map_err(|error| AppError::internal(format!("Tray menu error: {error}")))?;
+        }
 
         let initial_view = read_tray_view(app);
         let mut builder = TrayIconBuilder::with_id(TRAY_ID)

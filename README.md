@@ -40,6 +40,16 @@ transcript text is always preserved.
 > [validation/phase10/README.md](validation/phase10/README.md) (Phase 10 multilingual validation)
 > for verified vs unverified configurations.
 
+## Choose an edition
+
+| Edition | Best for | Windows x64 installer |
+| --- | --- | --- |
+| Voxen Standard | Live transcript, searchable history and subtitle export | `Voxen_<version>_x64-setup.exe` |
+| Voxen Lite | Floating captions for videos and streams, without saved transcripts | `Voxen-Lite_<version>_x64-setup.exe` |
+
+Choose one installer from [Releases](https://github.com/HITgyh/Voxen/releases) and verify the matching filename in that release’s `SHA256SUMS.txt`. Older releases may only offer Standard.
+Both editions use the same local engines and have the same hardware requirements. [Lite quick start](docs/LITE.md#english)
+
 ## Product positioning
 
 Voxen is a privacy-focused, offline-first alternative for reading live captions in supported
@@ -62,7 +72,7 @@ validation (documented below).
   waits for translation. Partial translations update in place at roughly 300 ms intervals. Only finals are saved. Chinese passthrough needs no model; Korean
   translation is unavailable. Enable it on Live Transcript or in Settings → Translation; display
   modes are Original, Bilingual (default when enabled), and Translation. See
-  [docs/releases/v0.3.1.md](docs/releases/v0.3.0.md).
+  [docs/releases/v0.3.1.md](docs/releases/v0.3.1.md).
 - **Application-specific audio capture** — Windows WASAPI Process Loopback captures only the
   selected application and its child processes. Voxen **never** falls back to system-wide audio,
   microphone, virtual audio devices, or another application.
@@ -191,7 +201,7 @@ loopback, and transcription. Values marked *Estimated* are guidance, not validat
 Download Voxen **only** from the official repository Releases page:
 **https://github.com/HITgyh/Voxen/releases**
 
-> [Windows installer and SHA256SUMS](https://github.com/HITgyh/Voxen/releases/tag/v0.3.0).
+> [Windows installer and SHA256SUMS](https://github.com/HITgyh/Voxen/releases/latest).
 > For translation select **Yes** during interactive setup. Setup downloads Intel OpenMP from PyPI,
 > verifies SHA-256 and displays the Intel license. Accept it to install the runtime. Silent setup
 > skips this step. Rerun setup if skipped or offline. Download models in Model Manager.

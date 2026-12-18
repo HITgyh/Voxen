@@ -182,6 +182,11 @@ pub fn toggle_transcription(app: &AppHandle) {
         .name("voxen-action-start".to_string())
         .spawn(move || match start_capture_from_saved_source(&app_clone) {
             Ok(()) => {
+                if app_clone.config().identifier == "com.voxen.lite" {
+                    if let Some(overlay) = app_clone.try_state::<crate::overlay::OverlayManager>() {
+                        let _ = overlay.show();
+                    }
+                }
                 emit_notice_localized(&app_clone, "good", "actions.started", &[]);
             }
             Err(error) => {

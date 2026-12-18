@@ -19,6 +19,11 @@ try {
     if ($LASTEXITCODE) { throw 'Installer build failed' }
     & "$root/scripts/verify-release.ps1" -Tag $Tag -OnlineOpenMP -OutputDir $OutputDir
     if ($LASTEXITCODE) { throw 'Release checks failed' }
+
+    & node scripts/lite.mjs build
+    if ($LASTEXITCODE) { throw 'Lite installer build failed' }
+    & "$root/scripts/verify-release.ps1" -Tag $Tag -OnlineOpenMP -Lite -OutputDir $OutputDir
+    if ($LASTEXITCODE) { throw 'Lite release checks failed' }
 } finally {
     Pop-Location
     foreach ($name in $files) {

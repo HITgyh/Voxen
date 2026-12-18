@@ -84,21 +84,33 @@ jobs:
       - name: Stage verified NeMo runtime
         run: pwsh -NoProfile -File scripts/stage-nemo-runtime.ps1
 
-      - name: Build and verify Windows x64 installer
+      - name: Build and verify Standard and Lite x64 installers
         run: pwsh -NoProfile -File scripts/windows-installer/build.ps1 -Tag "$env:RELEASE_TAG"
 
       - name: Test installation and runtime acquisition
         run: |
           $version = $env:RELEASE_TAG.Substring(1)
-          $dest = "$env:RUNNER_TEMP\VoxenTest"
-          $p = Start-Process -FilePath (Resolve-Path release-assets/Voxen_${version}_x64-setup.exe).Path -ArgumentList "/S /D=$dest" -Wait -PassThru
-          if ($p.ExitCode -or !(Test-Path "$dest/voxen.exe")) { throw "Installation failed: $($p.ExitCode)" }
-          if (Get-ChildItem $dest -Recurse -File -Include libiomp5md.dll,*.gguf,model.bin,python*.dll) { throw 'Forbidden payload' }
-          foreach ($name in 'voxen_translation_bridge.dll','ctranslate2.dll','Install-OpenMP.ps1','CTRANSLATE2_LICENSE.txt','SENTENCEPIECE_LICENSE.txt','INTEL_OPENMP_NOTICE.txt','THIRD_PARTY_NOTICES.md','absl_LICENSE.txt','protobuf-lite_LICENSE.txt','darts_clone_LICENSE.txt') {
-            if ((Get-FileHash "$dest/translation/$name").Hash -ne (Get-FileHash "src-tauri/target/release/translation/$name").Hash) { throw "Mismatch: $name" }
+          $editions = @(
+            @{ Name = 'Voxen'; Exe = 'voxen.exe'; Root = 'src-tauri/target/release' }
+            @{ Name = 'Voxen-Lite'; Exe = 'voxen-lite.exe'; Root = 'src-tauri/target/lite/release' }
+          )
+          $checksums = @(Get-Content release-assets/SHA256SUMS.txt)
+          if ($checksums.Count -ne 2) { throw 'Expected two installer checksums' }
+          foreach ($edition in $editions) {
+            $name = "$($edition.Name)_$($version)_x64-setup.exe"
+            $hash = (Get-FileHash "release-assets/$name").Hash.ToLowerInvariant()
+            if ($checksums -cnotcontains "$hash  $name") { throw "Invalid checksum for $name" }
+            Write-Host "Testing $name"
+            $dest = "$env:RUNNER_TEMP\VoxenTest-$($edition.Name)"
+            $p = Start-Process -FilePath (Resolve-Path -LiteralPath "release-assets/$name").Path -ArgumentList "/S /D=$dest" -Wait -PassThru
+            if ($p.ExitCode -or !(Test-Path "$dest/$($edition.Exe)")) { throw "Installation failed: $($p.ExitCode)" }
+            if (Get-ChildItem $dest -Recurse -File -Include libiomp5md.dll,*.gguf,model.bin,python*.dll) { throw 'Forbidden payload' }
+            foreach ($name in 'voxen_translation_bridge.dll','ctranslate2.dll','Install-OpenMP.ps1','CTRANSLATE2_LICENSE.txt','SENTENCEPIECE_LICENSE.txt','INTEL_OPENMP_NOTICE.txt','THIRD_PARTY_NOTICES.md','absl_LICENSE.txt','protobuf-lite_LICENSE.txt','darts_clone_LICENSE.txt') {
+              if ((Get-FileHash "$dest/translation/$name").Hash -ne (Get-FileHash "$($edition.Root)/translation/$name").Hash) { throw "Mismatch: $name" }
+            }
+            powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$dest/translation/Install-OpenMP.ps1" -VerifyOnly
+            if ($LASTEXITCODE) { throw 'Download verification failed' }
           }
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$dest/translation/Install-OpenMP.ps1" -VerifyOnly
-          if ($LASTEXITCODE) { throw 'Download verification failed' }
 
       - name: Create draft GitHub Release for the tag
         env:
@@ -126,7 +138,7 @@ jobs:
           }
           gh release view $tag --repo $env:GH_REPO --json isDraft,tagName
 
-      - name: Upload verified installer and checksums to draft release
+      - name: Upload verified installers and checksums to draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -134,8 +146,8 @@ jobs:
           $ErrorActionPreference = "Stop"
           $tag = $env:RELEASE_TAG
           $assets = @(Get-ChildItem -LiteralPath "release-assets" -File | Sort-Object Name | ForEach-Object { $_.FullName })
-          if ($assets.Count -ne 2) {
-            throw "Expected exactly installer + SHA256SUMS.txt in release-assets, found $($assets.Count) files."
+          if ($assets.Count -ne 3) {
+            throw "Expected Standard + Lite + SHA256SUMS.txt in release-assets, found $($assets.Count) files."
           }
           & gh release upload $tag @assets --repo $env:GH_REPO
           if ($LASTEXITCODE -ne 0) {

@@ -76,18 +76,25 @@ jobs:
       - name: Tauri release build (no installer bundle)
         run: npm run tauri build -- --no-bundle
 
+      - name: Lite release build (no installer bundle)
+        run: |
+          node scripts/lite.mjs build --no-bundle
+          if ($LASTEXITCODE -or !(Test-Path src-tauri/target/lite/release/voxen-lite.exe)) { throw "Lite build failed" }
+
       - name: Record hardware-dependent test scope
         if: always()
         run: |
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## CI scope"
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Hosted `windows-latest` has no NVIDIA GPU and no interactive audio endpoint."
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Hardware-dependent CUDA/ASR/WASAPI tests are marked `#[ignore]` and were **not run**; they remain separate manual/self-hosted validation."
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- The NSIS installer and GitHub Release are built only by the tag-triggered release workflow."
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- The NSIS installers and GitHub Release are built only by the tag-triggered release workflow."
 
       - name: Upload temporary Windows build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: voxen-windows-x64-ci-${{ github.run_id }}-${{ github.run_attempt }}
-          path: src-tauri/target/release/voxen.exe
+          path: |
+            src-tauri/target/release/voxen.exe
+            src-tauri/target/lite/release/voxen-lite.exe
           retention-days: 7
           if-no-files-found: error

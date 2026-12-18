@@ -63,8 +63,10 @@ function downloadActive(phase: ModelDownloadEvent["phase"] | undefined): boolean
 
 export function ModelManagerSection({
   focusModelId = null,
+  visibleIds,
 }: {
   focusModelId?: string | null;
+  visibleIds?: string[];
 }) {
   const { t } = useTranslation();
   const store = useAppStore();
@@ -391,7 +393,7 @@ export function ModelManagerSection({
       )}
 
       <div className="model-list">
-        {models.models.map((model) => {
+        {models.models.filter(model => !visibleIds || visibleIds.includes(model.id)).map((model) => {
           const download = downloads[model.id];
           const downloading = downloadActive(download?.phase);
           const verification = verifications[model.id];

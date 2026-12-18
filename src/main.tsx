@@ -1,7 +1,10 @@
-import { StrictMode } from "react";
+import { StrictMode, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import "./i18n";
-import { App } from "./app/App";
+
+import { getIdentifier } from "@tauri-apps/api/app";
+import { isTauri } from "@tauri-apps/api/core";
+
 import { AppStoreProvider } from "./stores/AppStore";
 import "./styles/tokens.css";
 import "./styles/global.css";
@@ -15,10 +18,15 @@ import "./styles/phase6.css";
 import "./styles/phase7.css";
 import "./styles/phase8.css";
 
+const Root = lazy(async () => {
+  if (isTauri() && await getIdentifier() === "com.voxen.lite") return import("./lite/LiteApp");
+  return { default: (await import("./app/App")).App };
+});
+
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <AppStoreProvider>
-      <App />
+      <Suspense fallback={null}><Root /></Suspense>
     </AppStoreProvider>
   </StrictMode>,
 );

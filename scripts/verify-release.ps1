@@ -17,7 +17,8 @@ param(
     [string]$Tag,
     [string]$RepoRoot = "",
     [string]$OutputDir = "",
-    [switch]$OnlineOpenMP
+    [switch]$OnlineOpenMP,
+    [switch]$Lite
 )
 
 $ErrorActionPreference = "Stop"
@@ -151,7 +152,12 @@ if ($runtimeInfo.archiveSha256 -ne $expectedArchiveSha) {
 Assert-NoModelWeights -Root $resourcesRoot
 
 # Tauri copies bundle resources to target/release/<target> during bundling.
-$bundledResourcesRoot = Join-Path $RepoRoot "src-tauri\target\release"
+$target = Join-Path $RepoRoot "src-tauri/target"
+if ($Lite) {
+    $target = if ($env:VOXEN_LITE_TARGET_DIR) { $env:VOXEN_LITE_TARGET_DIR } else { Join-Path $target "lite" }
+}
+$bundledResourcesRoot = Join-Path $target "release"
+$binary = if ($Lite) { "voxen-lite.exe" } else { "voxen.exe" }
 foreach ($relative in @(
     "vad\silero_vad.onnx",
     "onnxruntime\onnxruntime.dll",
@@ -180,8 +186,8 @@ foreach ($name in $expectedTranslationHashes.Keys) {
 }
 
 Write-Host "==> Verifying application executable" -ForegroundColor Cyan
-$appExe = Join-Path $RepoRoot "src-tauri\target\release\voxen.exe"
-Assert-FileExists $appExe "release executable voxen.exe"
+$appExe = Join-Path $bundledResourcesRoot $binary
+Assert-FileExists $appExe "release executable $binary"
 $appMachine = Get-PeMachine -Path $appExe
 if ($appMachine -ne 0x8664) {
     throw ("Release executable is not x64 (PE machine 0x{0:X4}, expected 0x8664)." -f $appMachine)
@@ -191,26 +197,28 @@ $appProductVersion = $appVersion.ProductVersion
 $appFileVersion = $appVersion.FileVersion
 $validAppVersions = @($version, $baseVersion, "$baseVersion.0")
 if (($validAppVersions -notcontains $appProductVersion) -and ($validAppVersions -notcontains $appFileVersion)) {
-    throw "voxen.exe version metadata mismatch: FileVersion=$appFileVersion ProductVersion=$appProductVersion expected $version (base $baseVersion)."
+    throw "$binary version metadata mismatch: FileVersion=$appFileVersion ProductVersion=$appProductVersion expected $version (base $baseVersion)."
 }
 
 Write-Host "==> Verifying NSIS installer and bundled files" -ForegroundColor Cyan
-$installerName = "Voxen_${version}_x64-setup.exe"
-$installerPath = Join-Path $RepoRoot "src-tauri\target\release\bundle\nsis\$installerName"
+$product = if ($Lite) { "Voxen Lite" } else { "Voxen" }
+$installerName = "$($product)_$($version)_x64-setup.exe"
+$installerPath = Join-Path $bundledResourcesRoot "bundle/nsis/$installerName"
+$installerName = $installerName.Replace(" ", "-")
 Assert-FileExists $installerPath "NSIS installer ($installerName)"
 $installerMachine = Get-PeMachine -Path $installerPath
 # NSIS produces a 32-bit installer stub that installs the x64 application.
 if ($installerMachine -ne 0x014C) {
     throw ("NSIS installer stub has unexpected PE machine 0x{0:X4} (expected 0x014C NSIS x86 stub; payload verified x64)." -f $installerMachine)
 }
-$nsiPath = Join-Path $RepoRoot "src-tauri\target\release\nsis\x64\installer.nsi"
+$nsiPath = Join-Path $bundledResourcesRoot "nsis/x64/installer.nsi"
 Assert-FileExists $nsiPath "generated NSIS script"
 $nsiContent = Get-Content -LiteralPath $nsiPath -Raw
 if ($OnlineOpenMP -and ($nsiContent -match '(?im)^\s*File\s+.*libiomp5md\.dll' -or $nsiContent -notmatch 'optional-openmp\.nsh')) {
     throw "Wrong NSIS runtime packaging"
 }
 foreach ($requiredNsiEntry in @(
-    "voxen.exe",
+    $binary,
     "vad\silero_vad.onnx",
     "onnxruntime\onnxruntime.dll",
     "translation\voxen_translation_bridge.dll",
@@ -238,9 +246,7 @@ if ($nsiContent -match '\.gguf') {
 }
 
 Write-Host "==> Generating SHA256SUMS.txt" -ForegroundColor Cyan
-if (Test-Path -LiteralPath $OutputDir) {
-    Remove-Item -LiteralPath $OutputDir -Recurse -Force
-}
+
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 $assetPath = Join-Path $OutputDir $installerName
 Copy-Item -LiteralPath $installerPath -Destination $assetPath -Force
@@ -250,10 +256,16 @@ if ($hash.Length -ne 64) {
 }
 $checksumLine = "$hash  $installerName"
 $checksumPath = Join-Path $OutputDir "SHA256SUMS.txt"
-Set-Content -LiteralPath $checksumPath -Value $checksumLine -Encoding ASCII
+$lines = @($checksumLine)
+if ($Lite) {
+    $standard = "Voxen_$($version)_x64-setup.exe"
+    $standardHash = (Get-FileHash -LiteralPath (Join-Path $OutputDir $standard)).Hash.ToLowerInvariant()
+    $lines = @("$standardHash  $standard", $checksumLine)
+}
+Set-Content -LiteralPath $checksumPath -Value $lines -Encoding ASCII
 
 $parsed = @(Get-Content -LiteralPath $checksumPath | Where-Object { $_.Trim() -ne "" })
-if ($parsed.Count -ne 1 -or $parsed[0] -ne $checksumLine) {
+if (($parsed -join '|') -cne ($lines -join '|')) {
     throw "SHA256SUMS.txt verification failed."
 }
 $listedName = ($checksumLine -split '\s+', 2)[1]

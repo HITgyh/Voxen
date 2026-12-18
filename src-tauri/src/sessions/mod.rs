@@ -103,6 +103,7 @@ enum PersistCommand {
 }
 
 pub struct SessionManager {
+    retain_segments: bool,
     tx: Mutex<SyncSender<PersistCommand>>,
     worker: Mutex<Option<JoinHandle<()>>>,
     sink: SharedEventSink,
@@ -152,6 +153,7 @@ impl SessionManager {
         }
 
         Ok(Self {
+            retain_segments: paths.database_file != std::path::Path::new(":memory:"),
             tx: Mutex::new(tx),
             worker: Mutex::new(Some(worker)),
             sink,
@@ -199,7 +201,7 @@ impl SessionManager {
 
     /// Non-blocking enqueue from the ASR/event path. Partials are never sent here.
     pub fn on_transcript_event(&self, event: &TranscriptEvent) {
-        if !event.is_final {
+        if !self.retain_segments || !event.is_final {
             return;
         }
         let active = self.active_id.lock().unwrap_or_else(|e| e.into_inner());
@@ -229,7 +231,7 @@ impl SessionManager {
     /// Non-blocking enqueue of an optional translated segment association.
     /// Translation results never block the ASR/translation path on SQLite.
     pub fn on_translated_segment(&self, session_id: &str, segment_id: &str, translated_text: &str) {
-        if translated_text.trim().is_empty() {
+        if !self.retain_segments || translated_text.trim().is_empty() {
             return;
         }
         let command = PersistCommand::TranslationResult {
@@ -922,6 +924,24 @@ mod tests {
             .expect("finalize 2");
         let emitted = recording.transcripts.lock().unwrap().clone();
         assert_eq!(emitted.last().expect("last").text, "another transformer");
+    }
+
+    #[test]
+    fn lite_sessions_finish_without_retaining_text_or_creating_history() {
+        let dir = tempdir().unwrap();
+        let mut paths = test_paths(&dir);
+        let history = paths.database_file.clone();
+        paths.database_file = ":memory:".into();
+        let manager = SessionManager::new(&paths, Arc::new(RecordingEventSink::new())).unwrap();
+        manager.create_session(record("lite")).unwrap();
+        manager.mark_recording("lite").unwrap();
+        manager.on_transcript_event(&final_event("lite", "seg", 0, "local"));
+        manager.on_translated_segment("lite", "seg", "本地");
+        let done = manager
+            .finalize_session("lite", SessionStatus::Completed, 5000)
+            .unwrap();
+        assert_eq!(done.segment_count, 0);
+        assert!(!history.exists());
     }
 
     #[test]
