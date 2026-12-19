@@ -1,4 +1,5 @@
 pub mod download;
+pub(crate) mod lease;
 pub mod verify;
 
 use std::collections::HashMap;

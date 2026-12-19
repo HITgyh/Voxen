@@ -124,6 +124,7 @@ pub async fn verify_model(
 ) -> Result<ModelVerification, AppError> {
     let descriptor = state.models.descriptor(&model_id)?.clone();
     let path = state.models.model_path(&descriptor);
+    let _lease = crate::models::lease::acquire(&path, false)?;
     if descriptor.kind == ModelKind::Translation {
         let paths = state.paths.clone();
         let directory_exists = path.is_dir();
@@ -211,6 +212,9 @@ pub fn remove_model(
     let path = state.models.model_path(&descriptor);
     if descriptor.kind == ModelKind::Translation {
         state.translation.unload_models()?;
+    }
+    let _lease = crate::models::lease::acquire(&path, true)?;
+    if descriptor.kind == ModelKind::Translation {
         if let Err(error) = fs::remove_dir_all(&path) {
             if error.kind() != std::io::ErrorKind::NotFound {
                 return Err(AppError::io(

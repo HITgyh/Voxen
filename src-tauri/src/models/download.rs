@@ -392,6 +392,7 @@ impl ModelDownloadManager {
                 ),
             ));
         }
+        let lease = crate::models::lease::acquire(&dest_path, true)?;
         let cancel = Arc::new(AtomicBool::new(false));
         *active = Some(ActiveDownload {
             model_id: descriptor.id.clone(),
@@ -424,9 +425,10 @@ impl ModelDownloadManager {
         let source = descriptor.sources.clone();
         let paths = self.paths.clone();
 
-        let _ = thread::Builder::new()
+        thread::Builder::new()
             .name(format!("voxen-model-download-{}", descriptor.id))
             .spawn(move || {
+                let _lease = lease;
                 if descriptor.kind == ModelKind::Translation {
                     run_translation_download_thread(
                         sink,
@@ -452,7 +454,11 @@ impl ModelDownloadManager {
                         cancel,
                     );
                 }
-            });
+            })
+            .map_err(|e| {
+                self.active.lock().unwrap_or_else(|e| e.into_inner()).take();
+                AppError::io("Failed to start download worker", e)
+            })?;
 
         Ok(initial)
     }

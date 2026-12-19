@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { CaptureMetrics } from "../services/tauri";
 import {
   useCallback,
   useEffect,
@@ -76,6 +78,9 @@ export function OverlayApp() {
   const { t } = useTranslation();
   const transcript = useOverlayTranscript();
   const captionsRef = useRef<HTMLDivElement>(null);
+  const [editing, setEditing] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const silent = useRef(false);
   const [captionHeight, setCaptionHeight] = useState(0);
   const [settings, setSettings] = useState<SubtitleSettings | null>(null);
   useEffect(() => {
@@ -135,10 +140,11 @@ export function OverlayApp() {
         else unlisteners.push(unlisten);
       };
       await register<AppSettings>("app-settings", (next) => {
-        if (!disposed) applySettings(next);
+        if (!disposed) { settingsRequestRef.current++; applySettings(next); }
       });
       await register<SubtitleSettings>("subtitle-settings", (next) => {
         if (disposed) return;
+        settingsRequestRef.current++;
         settingsRef.current = next;
         setSettings(next);
         setLoadError(null);
@@ -149,6 +155,7 @@ export function OverlayApp() {
       // Reopening/showing the overlay retries initialization if the earlier
       // load failed, without stopping capture or touching the active session.
       await register<OverlayState>("overlay-state", (next) => {
+        if (!disposed) setEditing(next.editing);
         if (!disposed && next.visible && !settingsRef.current) {
           void loadSettings();
         }
@@ -180,6 +187,35 @@ export function OverlayApp() {
       setFrozen(null);
     }
   }, [settings?.followLatest]);
+
+  const delay = settings?.hideAfterSeconds ?? 0;
+  const listening = ["capturing", "reconnected"].includes(transcript.captureState);
+  useEffect(() => {
+    setSpeaking(false);
+    if (!delay || !listening) return;
+    let disposed = false;
+    const stop = listen<CaptureMetrics>("capture-metrics", ({payload}) => {
+      if (!disposed && payload.sessionId === transcript.sessionId) setSpeaking(payload.vad.speechActive);
+    });
+    return () => { disposed = true; void stop.then(unlisten => unlisten()); };
+  }, [delay, listening, transcript.sessionId]);
+
+  // Re-arm on an accepted revision or final translation, never on a meter tick.
+  useEffect(() => {
+    function change(next: boolean) {
+      if (silent.current === next) return;
+      silent.current = next;
+      void invoke("set_overlay_silent", {silent: next}).catch(error => {
+        if (silent.current === next) silent.current = !next;
+        console.warn("Caption visibility", error);
+      });
+    }
+    change(false);
+    if (!delay || !listening || speaking || editing || frozen || settings?.displayMode !== "captions") return;
+    const timer = window.setTimeout(() => change(true), delay * 1000);
+    return () => window.clearTimeout(timer);
+  }, [delay, listening, speaking, editing, frozen, settings?.displayMode, transcript.partial,
+      transcript.finals, transcript.translations, transcript.sessionId]);
 
   const view = frozen ?? transcript;
   const effectiveDisplayMode = normalizeTranslationDisplayMode(translationDisplayMode);
@@ -288,7 +324,8 @@ export function OverlayApp() {
     );
   }
 
-  const captions = [view.partial, latestFinal, previousFinal].filter(
+  const captions = [view.partial, !view.partial || settings.showPrevious ? latestFinal : null,
+    view.partial ? null : previousFinal].filter(
     (item): item is TranscriptEvent => item !== null,
   );
   const layout = captionLayout(
@@ -305,7 +342,7 @@ export function OverlayApp() {
           backgroundColor: hexToRgba(settings.backgroundColor, settings.backgroundOpacity),
           color: settings.fontColor,
           opacity: settings.windowOpacity,
-          padding: `${settings.padding}px`,
+          padding: `min(${settings.padding}px, 12vh) min(${settings.padding}px, 8vw)`,
           borderRadius: `${settings.borderRadius}px`,
         }}
       >

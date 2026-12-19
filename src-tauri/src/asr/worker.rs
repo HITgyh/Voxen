@@ -141,6 +141,7 @@ struct LoadedEngine {
     active_backend: String,
     runtime_version: String,
     runtime_load_ms: u64,
+    _lease: std::fs::File,
     model_verify_ms: u64,
     model_load_ms: u64,
 }
@@ -715,6 +716,8 @@ impl Worker {
             status.runtime_path = Some(loaded_runtime_path.clone());
         });
 
+        let lease =
+            crate::models::lease::acquire(&spec.path, false).map_err(|e| self.fail_load(&e))?;
         let verify_start = Instant::now();
         let verification = verify_model_file(&spec.path, spec.expected_size, &spec.expected_sha256);
         let model_verify_ms = verify_start.elapsed().as_millis() as u64;
@@ -751,6 +754,7 @@ impl Worker {
                     };
                     let _ = &total_load_ms;
                     self.loaded = Some(LoadedEngine {
+                        _lease: lease,
                         _runtime: runtime,
                         recognizer,
                         model_id: spec.model_id.clone(),

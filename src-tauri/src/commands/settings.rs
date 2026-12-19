@@ -64,9 +64,11 @@ pub fn save_settings(
     crate::overlay::notify_settings_changed(&app, &saved);
     app.apply_interface_language(&previous_language, &saved);
     let _ = app.emit("app-settings", &saved);
-    if let Some(manager) = app.try_state::<ShortcutManager>() {
-        if let Err(error) = manager.apply(&app, &saved.shortcuts) {
-            eprintln!("[voxen] shortcut re-registration failed after save: {error}");
+    if saved.shortcuts != current.shortcuts {
+        if let Some(manager) = app.try_state::<ShortcutManager>() {
+            if let Err(error) = manager.apply(&app, &saved.shortcuts) {
+                eprintln!("[voxen] shortcut re-registration failed after save: {error}");
+            }
         }
     }
     Ok(saved)

@@ -137,6 +137,7 @@ pub enum SubtitleVerticalAlign {
 pub struct SubtitleSettings {
     pub font_family: String,
     pub font_size: u32,
+    pub hide_after_seconds: u32,
     pub font_weight: u32,
     pub font_color: String,
     pub text_align: SubtitleTextAlign,
@@ -166,6 +167,7 @@ impl Default for SubtitleSettings {
         Self {
             font_family: "Segoe UI Variable".to_string(),
             font_size: 18,
+            hide_after_seconds: 0,
             font_weight: 600,
             font_color: "#ffffff".to_string(),
             text_align: SubtitleTextAlign::Center,
@@ -371,6 +373,9 @@ impl AppSettings {
         sub.font_family = sub.font_family.trim().to_string();
         if sub.font_family.is_empty() {
             sub.font_family = subtitle_defaults.font_family;
+        }
+        if !matches!(sub.hide_after_seconds, 0 | 2 | 3 | 5 | 10) {
+            sub.hide_after_seconds = 0;
         }
         sub.font_size = sub.font_size.clamp(12, 96);
         if !is_hex_color(&sub.font_color) {

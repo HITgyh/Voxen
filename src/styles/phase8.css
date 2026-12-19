@@ -1336,3 +1336,17 @@ body.overlay-body .overlay-line {
   outline: 2px solid var(--accent, #f2a43a);
   outline-offset: 2px;
 }
+
+/* Shared live input and subtitle controls */
+.input-meter, .silence-delay {
+  display:flex; align-items:center; gap:10px; min-width:0;
+  color:var(--text-soft); font-size:13px;
+}
+.input-meter meter { width:clamp(55px, 12vw, 132px); height:12px; flex-shrink:1; }
+.input-meter meter::-webkit-meter-bar { background:var(--surface-3); border:0; }
+.input-meter meter::-webkit-meter-optimum-value { background:var(--teal); }
+.silence-delay { justify-content:space-between; flex-wrap:wrap; }
+.silence-delay select { background:var(--surface-solid); color:var(--text); border:1px solid var(--border-strong); border-radius:8px; padding:8px; }
+.source-detail__capture-row { flex-wrap:wrap; }
+.overlay-captions > .overlay-line > span { min-width:0; overflow-wrap:anywhere; }
+.overlay-captions .overlay-line--translation:not(.overlay-line--previous) { opacity:.96; }

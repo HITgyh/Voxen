@@ -96,6 +96,10 @@ function reducer(state: OverlayTranscriptState, action: Action): OverlayTranscri
     }
     case "capture": {
       const status = action.status;
+      if (status.state === "starting" && status.sessionId !== state.sessionId) {
+        return {...initialState, sessionId: status.sessionId, captureState: status.state};
+      }
+      if (status.finishedAtMs != null && state.sessionId && status.sessionId !== state.sessionId) return state;
       return {
         ...state,
         captureState: status.state,
@@ -117,9 +121,10 @@ export function useOverlayTranscript(): OverlayTranscriptState {
   useEffect(() => {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
+    let receivedStatus = false;
     void getCaptureStatus()
       .then((snapshot) => {
-        if (!disposed) dispatch({ type: "capture", status: snapshot.status });
+        if (!disposed && !receivedStatus) dispatch({ type: "capture", status: snapshot.status });
       })
       .catch(() => {
         // The overlay still renders transcript events if capture status is unavailable.
@@ -137,9 +142,10 @@ export function useOverlayTranscript(): OverlayTranscriptState {
       await register<TranslationEvent>("translation-event", (payload) =>
         dispatch({ type: "translation", event: payload }),
       );
-      await register<CaptureStatus>("capture-status", (payload) =>
-        dispatch({ type: "capture", status: payload }),
-      );
+      await register<CaptureStatus>("capture-status", (payload) => {
+        receivedStatus = true;
+        dispatch({ type: "capture", status: payload });
+      });
     })();
 
     return () => {

@@ -1,3 +1,5 @@
+import { InputMeter } from "../../components/LiveControls";
+import { isActive, orderRecent, recentRank, remember } from "../../services/liveControls";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
@@ -41,16 +43,7 @@ import {
 import { useAppStore } from "../../stores/AppStore";
 import { sessionStatusPresentation } from "../history/sessionStatus";
 
-const RUNNING_STATES: CaptureState[] = [
-  "starting",
-  "capturing",
-  "stopping",
-  "device_changed",
-  "reconnecting",
-  "resuming",
-  "reconnected",
-];
-const RECONNECTING_STATES: CaptureState[] = ["device_changed", "reconnecting", "resuming"];
+
 
 function captureStatePresentation(
   state: CaptureState | undefined,
@@ -108,8 +101,7 @@ export function LivePage() {
       if (!settings) throw toAppError("Settings are still loading.");
       // Selecting a valid supported source immediately makes it the active
       // confirmed source for Live Transcript, Quick Panel and tray actions.
-      await store.saveSettings({
-        ...settings,
+      const savedSource = await store.saveSettings({
         audio: {
           ...settings.audio,
           mode: "application",
@@ -119,6 +111,7 @@ export function LivePage() {
           deviceName: null,
         },
       });
+      if (savedSource.audio.applicationId === source.applicationId) remember(source);
     },
     onCaptureStarted: () => engine.resetTranscript(),
   });
@@ -141,8 +134,8 @@ export function LivePage() {
   const captureStatus = capture.status;
   const captureMetrics = capture.metrics;
   const captureState: CaptureState = captureStatus?.state ?? "idle";
-  const captureRunning = RUNNING_STATES.includes(captureState);
-  const reconnecting = RECONNECTING_STATES.includes(captureState);
+  const captureRunning = isActive(captureState);
+
   const captureErrorState = ["error", "reconnect_failed", "target_process_exited"].includes(
     captureState,
   );
@@ -211,7 +204,7 @@ export function LivePage() {
     }
     setLanguageError(null);
     try {
-      const saved = await store.saveSettings({ ...settings, recognitionLanguage: next });
+      const saved = await store.saveSettings({ recognitionLanguage: next });
       if (settings.translationEnabled && !saved.translationEnabled) setTranslationError(t("translation.paused"));
       else setTranslationError(null);
     } catch (cause) {
@@ -276,7 +269,7 @@ export function LivePage() {
       return;
     }
     try {
-      await store.saveSettings({ ...settings, translationEnabled: enabled });
+      await store.saveSettings({ translationEnabled: enabled });
     } catch (cause) {
       setTranslationError(toAppError(cause).message);
     }
@@ -286,7 +279,7 @@ export function LivePage() {
     if (!settings) return;
     setTranslationError(null);
     try {
-      await store.saveSettings({ ...settings, subtitleDisplayMode: mode });
+      await store.saveSettings({ subtitleDisplayMode: mode });
     } catch (cause) {
       setTranslationError(toAppError(cause).message);
     }
@@ -303,9 +296,7 @@ export function LivePage() {
     loading: boolean;
     run: () => void | Promise<void>;
   };
-  if (reconnecting) {
-    primary = { label: t("live.simple.reconnecting"), disabled: true, loading: false, run: () => {} };
-  } else if (captureRunning) {
+  if (captureRunning) {
     primary = {
       label: t("live.simple.stopListening"),
       disabled: captureState === "stopping" || capture.busyAction !== null,
@@ -421,8 +412,8 @@ export function LivePage() {
                   aria-label={t("live.simple.availableApplications")}
                   onKeyDown={handleSourceListKeyDown}
                 >
-                  {selectableSources.map((source) => {
-                    const friendlyName = friendlyApplicationName(source);
+                  {orderRecent(selectableSources).map((source) => {
+                    const friendlyName = friendlyApplicationName(source) + (recentRank(source) < 5 ? " · " + t("lite.recent") : "");
                     const selected = selectedApplicationId === source.applicationId;
                     return (
                       <button
@@ -514,10 +505,10 @@ export function LivePage() {
 
               <div className="source-detail__capture-row">
                 <StatusPill tone={capturePres.tone}>{capturePres.label}</StatusPill>
-                <span className="live-scope-hint">
+                {captureRunning ? <InputMeter metrics={captureMetrics} /> : <span className="live-scope-hint">
                   <Icon name="shield" size={13} />
                   {t("live.simple.sourceScopeHint")}
-                </span>
+                </span>}
               </div>
             </div>
           </div>

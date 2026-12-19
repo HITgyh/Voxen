@@ -27,3 +27,30 @@
 .lite-models .model-card__head, .lite-models .model-card__actions { flex-wrap:wrap; }
 .lite-models .model-card__facts { grid-template-columns:1fr; }
 .lite-models .model-card__head > div { min-width:0; }
+
+.lite { padding:16px 18px; gap:10px; scrollbar-gutter:stable; }
+.lite header { flex-wrap:wrap; gap:4px; }
+.lite > * { min-width:0; }
+.lite .lite-line { flex-wrap:wrap; }
+.lite select { max-width:100%; min-width:0; text-overflow:ellipsis; }
+.lite .input-meter meter { width:45%; }
+.lite .lite-line button { padding:6px 9px; font-size:13px; }
+.lite .lite-exit { background:transparent; color:var(--text-muted); border-color:transparent; }
+.lite .lite-exit:hover { color:var(--danger); border-color:var(--danger); }
+.lite button:focus-visible, .lite summary:focus-visible { outline:2px solid var(--teal); outline-offset:2px; }
+.lite .lite-start { position:sticky; bottom:0; z-index:3; box-shadow:0 6px 0 6px var(--bg-soft); }
+.lite .lite-start[data-active=true] { background:var(--danger); color:var(--bg); }
+.lite .lite-overlay { font-size:13px; }
+.lite small[role=alert] { color:var(--danger); }
+.lite summary { cursor:pointer; font-weight:600; padding-block:8px; }
+.lite .shortcut-row, .lite .shortcut-row__control, .lite-models .model-card__head {
+  display:flex; flex-wrap:wrap; gap:8px; min-width:0; overflow-wrap:anywhere;
+}
+.lite .shortcut-input { max-width:100%; min-width:0; }
+.lite-models button { white-space:normal; height:auto; min-height:32px; }
+.lite-models .model-card__license-gate { flex-wrap:wrap; }
+.lite-models .model-card__pills { flex-wrap:wrap; min-width:0; }
+@media(max-height:480px) {
+  .lite { gap:7px; padding:12px; }
+  .lite select,.lite > button { padding-block:7px; }
+}

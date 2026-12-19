@@ -148,7 +148,7 @@ type BackendFactory = Box<dyn FnOnce() -> Box<dyn TranslationBackend> + Send>;
 
 struct NativeBackend {
     paths: AppPaths,
-    models: HashMap<String, NativeTranslationModel>,
+    models: HashMap<String, (NativeTranslationModel, std::fs::File)>,
     loaded_models: Arc<Mutex<HashSet<String>>>,
 }
 
@@ -173,6 +173,7 @@ impl TranslationBackend for NativeBackend {
                 format!("No native load configuration exists for translation model {model_id}."),
             )
         })?;
+        let lease = crate::models::lease::acquire(model_dir, false)?;
         let model = NativeTranslationModel::load(
             &self.paths,
             model_dir,
@@ -180,7 +181,7 @@ impl TranslationBackend for NativeBackend {
             native::MAX_THREADS,
             spec.beam_size,
         )?;
-        self.models.insert(model_id.to_string(), model);
+        self.models.insert(model_id.to_string(), (model, lease));
         self.loaded_models
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -189,7 +190,7 @@ impl TranslationBackend for NativeBackend {
     }
 
     fn translate(&mut self, model_id: &str, input: &str) -> Result<String, AppError> {
-        let model = self.models.get(model_id).ok_or_else(|| {
+        let (model, _) = self.models.get(model_id).ok_or_else(|| {
             AppError::new(
                 "translation_model_not_loaded",
                 format!("Translation model {model_id} was not initialized."),
@@ -687,6 +688,9 @@ impl TranslationManager {
                 descriptor.name
             ));
         }
+        let Ok(_lease) = crate::models::lease::acquire(&directory, false) else {
+            return ModelAvailability::Missing(format!("Translation model {model_id} is busy or inaccessible. Retry after the model operation finishes."));
+        };
         let mut fingerprint_parts = vec![directory.to_string_lossy().to_string()];
         for file in &descriptor.files {
             match fs::metadata(directory.join(&file.filename)) {

@@ -40,6 +40,7 @@ export type SubtitleTextAlign = "left" | "center" | "right";
 export type SubtitleVerticalAlign = "top" | "center" | "bottom";
 
 export interface SubtitleSettings {
+  hideAfterSeconds: number;
   fontFamily: string;
   fontSize: number;
   fontWeight: number;
@@ -286,8 +287,13 @@ export const getAppInfo = () => invoke<AppInfo>("get_app_info");
 export const getEnvironment = () => invoke<EnvironmentInfo>("get_environment");
 export const getBackendStatus = () => invoke<BackendStatus>("get_backend_status");
 export const getSettings = () => invoke<AppSettings>("get_settings");
-export const saveSettings = (settings: AppSettings) =>
-  invoke<AppSettings>("save_settings", { settings });
+// Serialize writes across same-origin WebViews. Live controls merge only the
+// requested fields into the latest snapshot, including changes from the tray.
+export const patchLiveSettings = (patch: Partial<AppSettings>) =>
+  navigator.locks.request("voxen.settings", async () => {
+    const current = await getSettings();
+    return invoke<AppSettings>("save_settings", {settings: {...current, ...patch}});
+  });
 export const resetSettings = () => invoke<AppSettings>("reset_settings");
 export const openDataDirectory = () => invoke<void>("open_data_directory");
 export const getStorageInfo = () => invoke<StorageInfo>("get_storage_info");
@@ -814,6 +820,7 @@ export interface OverlayState {
 }
 
 export interface SubtitlePatch {
+  hideAfterSeconds?: number;
   fontFamily?: string;
   fontSize?: number;
   fontWeight?: number;

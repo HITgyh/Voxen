@@ -141,7 +141,7 @@ pub fn start_capture_from_saved_source(app: &AppHandle) -> Result<(), AppError> 
     let Some(application_id) = settings.audio.application_id.clone() else {
         return Err(AppError::new(
             "no_confirmed_source",
-            "No application source is confirmed yet. Open Voxen, choose an application under Audio source, and click Confirm source. Voxen will not pick a source automatically.",
+            "No application source is confirmed yet. Open Voxen, select an application under Audio source, then start transcription. Voxen will not pick a source automatically.",
         ));
     };
     let source_name = settings

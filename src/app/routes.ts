@@ -13,20 +13,20 @@ export interface PageMeta {
 
 export const PAGES: PageMeta[] = [
   {
-    id: "dashboard",
-    labelKey: "navigation.dashboard.label",
-    titleKey: "navigation.dashboard.label",
-    eyebrowKey: "navigation.dashboard.eyebrow",
-    descriptionKey: "navigation.dashboard.description",
-    icon: "dashboard",
-  },
-  {
     id: "transcription",
     labelKey: "navigation.transcription.label",
     eyebrowKey: "navigation.transcription.eyebrow",
     titleKey: "navigation.transcription.label",
     descriptionKey: "navigation.transcription.description",
     icon: "live",
+  },
+  {
+    id: "dashboard",
+    labelKey: "navigation.dashboard.label",
+    titleKey: "navigation.dashboard.label",
+    eyebrowKey: "navigation.dashboard.eyebrow",
+    descriptionKey: "navigation.dashboard.description",
+    icon: "dashboard",
   },
   {
     id: "history",

@@ -366,6 +366,7 @@ pub fn run() {
             commands::overlay::get_overlay_state,
             commands::overlay::show_overlay,
             commands::overlay::hide_overlay,
+            commands::overlay::set_overlay_silent,
             commands::overlay::update_overlay_preferences,
             commands::overlay::set_overlay_editing,
             commands::overlay::reset_overlay_position,

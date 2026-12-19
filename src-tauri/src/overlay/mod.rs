@@ -158,6 +158,7 @@ pub fn effective_click_through(saved_click_through: bool, editing: bool) -> bool
 pub struct SubtitlePatch {
     pub font_family: Option<String>,
     pub font_size: Option<u32>,
+    pub hide_after_seconds: Option<u32>,
     pub font_weight: Option<u32>,
     pub font_color: Option<String>,
     pub text_align: Option<SubtitleTextAlign>,
@@ -183,6 +184,9 @@ pub struct SubtitlePatch {
 pub fn apply_subtitle_patch(settings: &mut SubtitleSettings, patch: SubtitlePatch) {
     if let Some(value) = patch.font_family {
         settings.font_family = value;
+    }
+    if let Some(value) = patch.hide_after_seconds {
+        settings.hide_after_seconds = value;
     }
     if let Some(value) = patch.font_size {
         settings.font_size = value;
@@ -630,6 +634,20 @@ impl OverlayManager {
         }
         self.emit_state();
         Ok(self.state())
+    }
+
+    pub fn set_silent(&self, silent: bool) -> Result<(), AppError> {
+        let state = self.state();
+        if !state.visible {
+            return Ok(());
+        }
+        let window = self.window()?;
+        let result = if silent && !state.editing {
+            window.hide()
+        } else {
+            window.show()
+        };
+        result.map_err(|e| AppError::new("overlay_window_error", e.to_string()))
     }
 
     pub fn hide(&self) -> Result<OverlayState, AppError> {

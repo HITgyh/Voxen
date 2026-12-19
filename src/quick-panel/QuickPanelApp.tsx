@@ -1,3 +1,6 @@
+import { InputMeter } from "../components/LiveControls";
+import { acceptStatus, isActive, orderRecent, recentRank, remember } from "../services/liveControls";
+import type { CaptureMetrics } from "../services/tauri";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
@@ -27,7 +30,7 @@ import {
   listModels,
   openQuickPanelDashboard,
   openQuickPanelSettings,
-  saveSettings,
+  patchLiveSettings,
   showOverlay,
   startCapture,
   stopCapture,
@@ -40,15 +43,6 @@ import {
   type OverlayState,
 } from "../services/tauri";
 
-const ACTIVE_STATES = [
-  "starting",
-  "capturing",
-  "stopping",
-  "device_changed",
-  "reconnecting",
-  "resuming",
-  "reconnected",
-];
 const RECONNECTING_STATES = ["device_changed", "reconnecting", "resuming"];
 
 export function QuickPanelApp({ lite }: { lite?: {
@@ -59,12 +53,16 @@ export function QuickPanelApp({ lite }: { lite?: {
     controls: React.ReactNode;
     active: boolean;
     busy: boolean;
-    save: (patch: Partial<AppSettings>) => Promise<void>;
+    save: (patch: Partial<AppSettings>) => Promise<boolean>;
   }) => React.ReactNode;
 } }) {
   const { t } = useTranslation();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [sources, setSources] = useState<ApplicationSource[]>([]);
+  const [metrics, setMetrics] = useState<CaptureMetrics | null>(null);
+  const [sourceFailed, setSourceFailed] = useState(false);
+  const sourceRevision = useRef(0);
+  const isLite = !!lite;
   const [capture, setCapture] = useState<CaptureStatus | null>(null);
   const [asr, setAsr] = useState<AsrStatus | null>(null);
   const [overlay, setOverlay] = useState<OverlayState | null>(null);
@@ -78,11 +76,14 @@ export function QuickPanelApp({ lite }: { lite?: {
   useResolvedTheme(settings?.theme ?? "system");
 
   const refreshSources = useCallback(async () => {
+    const revision = ++sourceRevision.current;
     try {
       const response = await listCaptureSources();
+      if (revision !== sourceRevision.current) return;
+      setSourceFailed(false);
       setSources(response.sources);
     } catch {
-      // Source enumeration errors are reported when the user retries/selects.
+      if (revision === sourceRevision.current) setSourceFailed(true);
     }
   }, []);
 
@@ -102,7 +103,7 @@ export function QuickPanelApp({ lite }: { lite?: {
         if (disposed) return;
         setSettings(nextSettings);
         setInterfaceLanguage(nextSettings.language);
-        setCapture(captureSnapshot.status);
+        setCapture(prev => acceptStatus(prev, captureSnapshot.status) ? captureSnapshot.status : prev);
         setAsr(asrStatus);
         setOverlay(overlayState);
         setModels(modelsResponse);
@@ -115,9 +116,10 @@ export function QuickPanelApp({ lite }: { lite?: {
         if (disposed) unlisten();
         else unlisteners.push(unlisten);
       };
+      if (isLite) await register<CaptureMetrics>("capture-metrics", setMetrics);
       await register<CaptureStatus>("capture-status", (next) => {
-        setCapture(next);
-        const nowActive = ACTIVE_STATES.includes(next.state);
+        setCapture(prev => acceptStatus(prev, next) ? next : prev);
+        const nowActive = isActive(next.state);
         if (wasActiveRef.current && !nowActive) {
           void refreshSources();
         }
@@ -127,6 +129,9 @@ export function QuickPanelApp({ lite }: { lite?: {
       await register<OverlayState>("overlay-state", (next) => setOverlay(next));
       await register<string>("app-language", (next) => {
         setInterfaceLanguage(next);
+      });
+      await register<AppSettings["subtitle"]>("subtitle-settings", subtitle => {
+        setSettings(previous => previous ? {...previous, subtitle} : previous);
       });
       await register<AppSettings>("app-settings", (next) => {
         setSettings(next);
@@ -146,10 +151,10 @@ export function QuickPanelApp({ lite }: { lite?: {
       disposed = true;
       for (const unlisten of unlisteners) unlisten();
     };
-  }, [refreshSources]);
+  }, [refreshSources, isLite]);
 
   const captureState = capture?.state ?? "idle";
-  const captureActive = ACTIVE_STATES.includes(captureState);
+  const captureActive = isActive(captureState);
   const reconnecting = RECONNECTING_STATES.includes(captureState);
   const captureErrorState = ["error", "reconnect_failed", "target_process_exited"].includes(
     captureState,
@@ -188,7 +193,7 @@ export function QuickPanelApp({ lite }: { lite?: {
     setError(null);
     setNotice(null);
     try {
-      const saved = await saveSettings({ ...settings, recognitionLanguage: next });
+      const saved = await patchLiveSettings({ recognitionLanguage: next });
       setSettings(saved);
     } catch (cause) {
       setError(toAppError(cause).message);
@@ -204,8 +209,7 @@ export function QuickPanelApp({ lite }: { lite?: {
     setNotice(null);
     try {
       // Selecting a supported source immediately persists it as confirmed.
-      const saved = await saveSettings({
-        ...settings,
+      const saved = await patchLiveSettings({
         audio: {
           ...settings.audio,
           mode: "application",
@@ -215,6 +219,7 @@ export function QuickPanelApp({ lite }: { lite?: {
           deviceName: null,
         },
       });
+      remember(source);
       setSettings(saved);
     } catch (cause) {
       setError(toAppError(cause).message);
@@ -260,8 +265,14 @@ export function QuickPanelApp({ lite }: { lite?: {
     setNotice(null);
     try {
       const snapshot = await startCapture(settings.audio.applicationId);
-      setCapture(snapshot.status);
-      if (lite && !overlay?.visible) setOverlay(await showOverlay());
+      setCapture(prev => acceptStatus(prev, snapshot.status) ? snapshot.status : prev);
+      if (lite && !overlay?.visible) {
+        try {
+          setOverlay(await showOverlay());
+        } catch (cause) {
+          setNotice(t("lite.overlayFailed") + " " + toAppError(cause).message);
+        }
+      }
     } catch (cause) {
       setError(toAppError(cause).message);
     } finally {
@@ -270,7 +281,7 @@ export function QuickPanelApp({ lite }: { lite?: {
   }
 
   async function handleStop() {
-    if (busy) return;
+    if (busy && busy !== "start") return;
     setBusy("stop");
     setError(null);
     try {
@@ -301,7 +312,7 @@ export function QuickPanelApp({ lite }: { lite?: {
     setInterfaceLanguage(language);
     setError(null);
     try {
-      const saved = await saveSettings({ ...settings, language });
+      const saved = await patchLiveSettings({ language });
       setSettings(saved);
       setInterfaceLanguage(saved.language);
     } catch (cause) {
@@ -324,7 +335,9 @@ export function QuickPanelApp({ lite }: { lite?: {
     );
   }
 
-  const statusLabel = reconnecting
+  const statusLabel = captureState === "stopping" ? t("quickPanel.stopping")
+    : asrLoading ? t("lite.loading") : captureState === "starting" ? t("quickPanel.starting")
+    : reconnecting
     ? t("quickPanel.v2.reconnecting")
     : captureActive
       ? t("quickPanel.v2.capturing")
@@ -338,10 +351,8 @@ export function QuickPanelApp({ lite }: { lite?: {
     run: () => void | Promise<void>;
   };
   let primary: PrimaryAction;
-  if (reconnecting) {
-    primary = { label: t("quickPanel.v2.reconnecting"), disabled: true, run: () => {} };
-  } else if (captureActive) {
-    primary = { label: t("quickPanel.v2.stop"), disabled: busy !== null, run: handleStop };
+  if (captureActive) {
+    primary = { label: t("quickPanel.v2.stop"), disabled: captureState === "stopping" || busy !== null, run: handleStop };
   } else if (!confirmedValid) {
     primary = {
       label: t("quickPanel.v2.selectSourceAction"),
@@ -380,41 +391,47 @@ export function QuickPanelApp({ lite }: { lite?: {
     return lite.render({
       settings, active: captureActive, busy: busy !== null,
       save: async (patch) => {
-        if (busy) return;
+        if (busy) return false;
         setBusy("settings");
         setError(null);
         try {
-          setSettings(await saveSettings({ ...settings, ...patch }));
+          setSettings(await patchLiveSettings(patch));
+          return true;
         } catch (cause) {
           setError(toAppError(cause).message);
+          return false;
         } finally {
           setBusy(null);
         }
       },
       controls: <>
         <header><strong>Voxen Lite</strong><span>{statusLabel}</span></header>
-        <label>{t("quickPanel.v2.selectSource")}
-          <select ref={sourceSelectRef} value={selectValue} disabled={captureActive || !!busy}
+        {captureActive && <InputMeter metrics={metrics?.sessionId === capture?.sessionId ? metrics : null} />}
+        <div className="lite-line">
+          <label htmlFor="lite-source">{t("quickPanel.v2.selectSource")}</label>
+          <button disabled={captureActive || !!busy} onClick={() => void refreshSources()}>{t("live.simple.refresh")}</button>
+        </div>
+        {sourceFailed && <small role="alert">{t("lite.failed")}</small>}
+          <select id="lite-source" ref={sourceSelectRef} value={selectValue} disabled={captureActive || !!busy}
             onFocus={() => void refreshSources()}
             onChange={e => void handleSelectSource(e.target.value)}>
             <option value="">{t("quickPanel.v2.selectSource")}</option>
-            {selectableSources.map(s => <option key={s.applicationId} value={s.applicationId}>
-              {friendlyApplicationName(s)}
+            {orderRecent(selectableSources).map(s => <option key={s.applicationId} value={s.applicationId}>
+              {friendlyApplicationName(s)}{recentRank(s) < 5 && " · " + t("lite.recent")}
             </option>)}
           </select>
-        </label>
-        <select aria-label={t("recognitionLanguage." + settings.recognitionLanguage)}
+        <select aria-label={t("lite.language")}
           value={settings.recognitionLanguage} disabled={captureActive || !!busy}
           onChange={e => void handleRecognitionLanguageChange(e.target.value)}>
           {RECOGNITION_LANGUAGE_CODES.map(code =>
             <option key={code} value={code}>{t("recognitionLanguage." + code)}</option>)}
         </select>
-        {sourceUnavailable && <small>{t("quickPanel.v2.unavailable")}</small>}
+        {sourceUnavailable && <small>{settings.audio.applicationName} · {t("quickPanel.v2.unavailable")}</small>}
         {modelInfo && !licenseOk && <small>{t("models.acceptLicense")} · {modelInfo.name}</small>}
         {(error || notice || captureErrorState || asrError) && <small role="alert">
           {error || notice || capture?.lastError?.message || asr?.lastError?.message}
         </small>}
-        <button className="lite-start" disabled={primary.disabled || !!busy}
+        <button className="lite-start" data-active={captureActive} disabled={primary.disabled || !!busy}
           onClick={() => void primary.run()}>{primary.label}</button>
         <button className="lite-overlay" disabled={!overlay || !!busy}
           onClick={() => void handleToggleOverlay()}>
@@ -426,6 +443,7 @@ export function QuickPanelApp({ lite }: { lite?: {
 
   return (
     <div className="quick-panel quick-panel--minimal">
+      {sourceFailed && <button className="quick-panel__notice" onClick={() => void refreshSources()}>{t("lite.failed")}</button>}
       <header className="quick-panel__header">
         <div className="quick-panel__drag" data-tauri-drag-region>
           <span className="quick-panel__logo">

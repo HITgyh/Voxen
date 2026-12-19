@@ -13,6 +13,7 @@ import { LivePage } from "../features/transcription/LivePage";
 import {
   exitApplication,
   requestExit,
+  openSettingsSection,
   showQuickPanel,
   toAppError,
   type AppNotice,
@@ -146,6 +147,12 @@ export function AppShell() {
               <span>{t(item.labelKey)}</span>
             </button>
           ))}
+          <button type="button" className="nav-item"
+            onClick={() => void openSettingsSection("models").catch(cause =>
+              setNotice({tone:"danger", message:toAppError(cause).message}))}>
+            <Icon name="settings" size={18} />
+            <span>{t("settings.section.models")}</span>
+          </button>
         </nav>
 
         <div className="sidebar__spacer" />

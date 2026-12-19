@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -24,7 +25,7 @@ import {
   openDataDirectory as openDataDirectoryCommand,
   resetOverlayPosition as resetOverlayPositionCommand,
   resetSettings as resetSettingsCommand,
-  saveSettings as saveSettingsCommand,
+  patchLiveSettings,
   setOverlayEditing as setOverlayEditingCommand,
   showOverlay as showOverlayCommand,
   toAppError,
@@ -59,7 +60,7 @@ export interface AppStoreValue {
   translationStatus: TranslationStatus | null;
   reload: () => Promise<void>;
   refreshSessions: () => Promise<void>;
-  saveSettings: (next: AppSettings) => Promise<AppSettings>;
+  saveSettings: (next: Partial<AppSettings>) => Promise<AppSettings>;
   resetSettings: () => Promise<AppSettings>;
   refreshSettings: () => Promise<AppSettings | null>;
   applySettings: (next: AppSettings) => void;
@@ -79,7 +80,7 @@ export interface AppStoreValue {
 const AppStoreContext = createContext<AppStoreValue | null>(null);
 
 export function AppStoreProvider({ children }: { children: ReactNode }) {
-  const [page, setPage] = useState<PageId>("dashboard");
+  const [page, setPage] = useState<PageId>("transcription");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<AppError | null>(null);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
@@ -106,7 +107,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         getStorageInfo(),
         listModels(),
         listSessions(100),
-        getTranslationStatus(),
+        getTranslationStatus().catch(() => null),
       ]);
       const [
         nextAppInfo,
@@ -252,10 +253,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshSessions, refreshStorageInfo]);
 
+  const translationRequest = useRef(0);
   const refreshTranslationStatus = useCallback(async (): Promise<TranslationStatus | null> => {
     try {
+      const request = ++translationRequest.current;
       const status = await getTranslationStatus();
-      setTranslationStatus(status);
+      if (request === translationRequest.current) setTranslationStatus(status);
       return status;
     } catch (cause) {
       setError(toAppError(cause));
@@ -263,12 +266,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const saveSettings = useCallback(async (next: AppSettings) => {
-    const saved = await saveSettingsCommand(next);
+  const saveSettings = useCallback(async (next: Partial<AppSettings>) => {
+    const saved = await patchLiveSettings(next);
     setSettings(saved);
     setInterfaceLanguage(saved.language);
-    const status = await getBackendStatus();
-    setBackendStatus(status);
+    void getBackendStatus().then(setBackendStatus).catch(() => {});
     if (saved.recognitionLanguage !== settings?.recognitionLanguage || saved.translationEnabled !== settings?.translationEnabled) {
       await refreshTranslationStatus();
     }

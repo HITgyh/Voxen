@@ -1,3 +1,4 @@
+import { acceptStatus, isActive } from "../services/liveControls";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { localizeBackendError } from "../i18n/errors";
@@ -17,7 +18,6 @@ import {
   type CaptureErrorInfo,
   type CaptureMetrics,
   type CaptureSourcesResponse,
-  type CaptureState,
   type CaptureStatus,
   type LiveAsrMetrics,
   type SessionEvent,
@@ -30,15 +30,6 @@ interface UseLiveCaptureOptions {
   onCaptureStarted?: () => void;
 }
 
-const ACTIVE_STATES: CaptureState[] = [
-  "starting",
-  "capturing",
-  "stopping",
-  "device_changed",
-  "reconnecting",
-  "resuming",
-  "reconnected",
-];
 
 export function useLiveCapture({
   confirmedApplicationId,
@@ -76,15 +67,19 @@ export function useLiveCapture({
     setSelectedId(confirmedApplicationId);
   }, [confirmedApplicationId]);
 
+  const sourceRevision = useRef(0);
   const loadSources = useCallback(async (manual: boolean) => {
+    const revision = ++sourceRevision.current;
     if (manual) setRefreshing(true);
     setSourcesError(null);
     try {
       const response = await listCaptureSources();
+      if (revision !== sourceRevision.current) return null;
       setSources(response);
       return response;
     } catch (cause) {
       const appError = toAppError(cause);
+      if (revision !== sourceRevision.current) return null;
       setSourcesError(appError);
       if (manual) setError(appError);
       return null;
@@ -104,7 +99,7 @@ export function useLiveCapture({
           getActiveSession(),
         ]);
         if (!disposed) {
-          setStatus(snapshot.status);
+          setStatus(prev => acceptStatus(prev, snapshot.status) ? snapshot.status : prev);
           setMetrics(snapshot.metrics);
           if (activeSession) setSessionEvent(activeSession);
         }
@@ -122,8 +117,10 @@ export function useLiveCapture({
       };
 
       await register<CaptureStatus>("capture-status", (next) => {
-        setStatus(next);
         const previous = statusRef.current;
+        if (!acceptStatus(previous, next)) return;
+        statusRef.current = next;
+        setStatus(next);
         if (
           previous?.sessionId &&
           next.sessionId &&
@@ -138,7 +135,7 @@ export function useLiveCapture({
           });
         }
       });
-      await register<CaptureMetrics>("capture-metrics", (next) => setMetrics(next));
+      await register<CaptureMetrics>("capture-metrics", (next) => { if (next.sessionId === statusRef.current?.sessionId) setMetrics(next); });
       await register<LiveAsrMetrics>("live-asr-metrics", (next) => {
         const currentSession = statusRef.current?.sessionId;
         if (currentSession && next.sessionId !== currentSession) return;
@@ -159,7 +156,7 @@ export function useLiveCapture({
   useEffect(() => {
     const timer = window.setInterval(() => {
       const state = statusRef.current?.state;
-      if (state && ACTIVE_STATES.includes(state)) return;
+      if (state && isActive(state)) return;
       void loadSources(false);
     }, 3500);
     return () => window.clearInterval(timer);
@@ -177,7 +174,7 @@ export function useLiveCapture({
     [sources, confirmedApplicationId],
   );
 
-  const captureActive = status ? ACTIVE_STATES.includes(status.state) : false;
+  const captureActive = status ? isActive(status.state) : false;
   const trueStatus = status;
 
   const refreshSources = useCallback(async () => {
@@ -188,7 +185,7 @@ export function useLiveCapture({
   /** Selecting a valid supported source immediately persists it as confirmed. */
   const selectSource = useCallback(
     async (applicationId: string): Promise<boolean> => {
-      if (ACTIVE_STATES.includes(statusRef.current?.state ?? "idle")) {
+      if (isActive(statusRef.current?.state ?? "idle")) {
         setError({
           code: "source_change_while_capturing",
           message: localizeBackendError("source_change_while_capturing"),
@@ -237,7 +234,7 @@ export function useLiveCapture({
   useEffect(() => {
     if (!sources) return;
     if (confirmedApplicationId) return;
-    if (ACTIVE_STATES.includes(statusRef.current?.state ?? "idle")) return;
+    if (isActive(statusRef.current?.state ?? "idle")) return;
     const first = firstAvailableApplication(selectableApplicationSources(sources.sources));
     if (!first) return;
     if (autoSelectedRef.current === first.applicationId) return;
@@ -281,7 +278,7 @@ export function useLiveCapture({
         setSelectedId(targetSource.applicationId);
       }
       const snapshot = await startCaptureCommand(targetId);
-      setStatus(snapshot.status);
+      setStatus(prev => acceptStatus(prev, snapshot.status) ? snapshot.status : prev);
       setMetrics(snapshot.metrics);
       setSelectedId(targetId);
       onCaptureStartedRef.current?.();

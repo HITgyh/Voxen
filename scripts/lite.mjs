@@ -24,7 +24,6 @@ if (command === "build" && !ciBuild) {
   resources["../scripts/windows-installer/Install-OpenMP.ps1"] = "translation/Install-OpenMP.ps1";
   resources["../scripts/windows-installer/Intel-notice.txt"] = "translation/INTEL_OPENMP_NOTICE.txt";
   resources["../scripts/windows-installer/translation-readme.md"] = "translation/README.md";
-  bundle.windows.nsis.compression = "zlib";
   config.bundle = { ...bundle, resources };
 }
 const cli = createRequire(import.meta.url).resolve("@tauri-apps/cli/tauri.js");

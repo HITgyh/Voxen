@@ -629,6 +629,8 @@ export function DashboardPage() {
             variant="ghost"
             onClick={() => {
               void engine.refreshStatus();
+              void store.refreshModels().catch(() => {});
+              void store.refreshBackendStatus();
               void getCaptureStatus()
                 .then((snapshot) => {
                   setCaptureStatus(snapshot.status);
@@ -1043,6 +1045,18 @@ export function DashboardPage() {
               <DiagRow
                 label={t("dashboard.v2.diag.driver")}
                 value={gpu?.driverVersion || "—"}
+              />
+              <DiagRow
+                label={t("lite.translationRuntime")}
+                value={!store.translationStatus ? t("lite.untested") :
+                  store.translationStatus.runtimeAvailable
+                    ? store.translationStatus.runtimeVersion ?? t("dashboard.v2.diag.runtimeFound")
+                    : t("translation.runtimeMissing")}
+              />
+              <DiagRow
+                label={t("settings.section.models")}
+                value={modelStatus}
+                hint={t("lite.verifyHint")}
               />
               <DiagRow
                 label={t("dashboard.v2.diag.nativeRuntime")}

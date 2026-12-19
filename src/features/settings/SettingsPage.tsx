@@ -1,5 +1,7 @@
+import { CaptionPreset, SilenceDelay } from "../../components/LiveControls";
 import { translationProblem } from "../../services/translation";
-import { useEffect, useState } from "react";
+import { rebaseDraft } from "../../services/liveControls";
+import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Button } from "../../components/Button";
 import { Icon } from "../../components/Icon";
@@ -77,23 +79,11 @@ export function SettingsPage() {
   const [section, setSection] = useState<SettingsSection>("general");
   const [focusModelId, setFocusModelId] = useState<string | null>(null);
 
+  const lastSettings = useRef(settings);
   useEffect(() => {
-    // External updates (overlay controls/shortcuts, main-window geometry,
-    // startup registry toggle) update only their own fields so unsaved edits
-    // in other sections are not discarded.
-    setDraft((prev) => {
-      if (!settings) return settings;
-      if (!prev) return settings;
-      return {
-        ...prev,
-        recognitionLanguage: settings.recognitionLanguage,
-        subtitle: settings.subtitle,
-        window: settings.window,
-        translationEnabled: settings.translationEnabled,
-        subtitleDisplayMode: settings.subtitleDisplayMode,
-        startup: { ...prev.startup, startWithWindows: settings.startup.startWithWindows },
-      };
-    });
+    const previous = lastSettings.current;
+    lastSettings.current = settings;
+    setDraft(draft => previous && draft && settings ? rebaseDraft(previous, draft, settings) : settings);
   }, [settings]);
 
   useEffect(() => {
@@ -1106,6 +1096,9 @@ export function SettingsPage() {
                     />
                   </div>
 
+                  <CaptionPreset onApply={patchSubtitle} />
+                  <SilenceDelay value={subtitle.hideAfterSeconds}
+                    onChange={hideAfterSeconds => patchSubtitle({ hideAfterSeconds })} />
                   <Toggle
                     label={t("overlay.toolbar.showPrevious")}
                     description={t("settings.overlay.showPreviousDesc")}

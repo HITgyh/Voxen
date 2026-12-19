@@ -69,6 +69,15 @@ pub fn show_overlay(overlay: State<'_, OverlayManager>) -> Result<OverlayState, 
     overlay.show()
 }
 
+// Timed silence changes only native visibility. A user-hidden overlay stays hidden.
+#[tauri::command]
+pub fn set_overlay_silent(
+    overlay: State<'_, OverlayManager>,
+    silent: bool,
+) -> Result<(), AppError> {
+    overlay.set_silent(silent)
+}
+
 #[tauri::command]
 pub fn hide_overlay(overlay: State<'_, OverlayManager>) -> Result<OverlayState, AppError> {
     overlay.hide()

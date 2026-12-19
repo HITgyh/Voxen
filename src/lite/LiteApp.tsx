@@ -7,6 +7,10 @@ import { listen } from "@tauri-apps/api/event";
 import { routedModelId } from "../services/recognitionLanguages";
 import { translationProblem, translationRouteForLanguage } from "../services/translation";
 import { exitApplication, hideOverlay, toAppError, type CaptureStatus, type ExitRequestedPayload } from "../services/tauri";
+import { getShortcutStatus, type ShortcutSettings, type ShortcutStatusResponse } from "../services/tauri";
+import { acceptStatus, isActive } from "../services/liveControls";
+import { CaptionPreset, SilenceDelay } from "../components/LiveControls";
+import { ShortcutsSection } from "../features/settings/ShortcutsSection";
 import "./lite.css";
 
 export default function LiteApp() {
@@ -40,13 +44,28 @@ export default function LiteApp() {
   // The Lite root stays mounted in the tray and while managing models.
   useEffect(() => {
     let disposed = false;
+    let current: CaptureStatus | null = null;
     const stop = listen<CaptureStatus>("capture-status", ({ payload }) => {
-      if (disposed || payload.finishedAtMs == null) return;
+      if (disposed || !acceptStatus(current, payload)) return;
+      current = payload;
+      if (isActive(payload.state)) setModelsOpen(false);
+      if (!payload.sessionId || payload.finishedAtMs == null) return;
       void hideOverlay().catch(cause => console.warn("Could not hide subtitles", cause));
     });
     return () => { disposed = true; void stop.then(unlisten => unlisten()); };
   }, []);
   const [modelsOpen, setModelsOpen] = useState(false);
+  const [keys, setKeys] = useState<ShortcutSettings | null>(null);
+  const [conflicts, setConflicts] = useState("");
+  useEffect(() => {
+    let disposed = false;
+    const update = (s: ShortcutStatusResponse) => {
+      if (!disposed) setConflicts(s.shortcuts.filter(k => k.error).map(k => k.shortcut).join(", "));
+    };
+    void getShortcutStatus().then(update).catch(() => {});
+    const listener = listen<ShortcutStatusResponse>("shortcut-status", e => update(e.payload));
+    return () => { disposed = true; void listener.then(fn => fn()); };
+  }, []);
   const [preferences, setPreferences] = useState(false);
   const { translationStatus: status, refreshTranslationStatus } = store;
   const language = store.settings?.recognitionLanguage;
@@ -62,13 +81,13 @@ export default function LiteApp() {
     });
     return () => { void stop.then(unlisten => unlisten()); };
   }, []);
-  const zh = store.settings?.language === "zh-CN";
+
   const openModels = () => setModelsOpen(true);
   if (confirmStop || exitError) return <main className="lite">
     <strong>Voxen Lite</strong>
-    <p role="alert">{exitError || (zh ? "停止转录并退出？" : "Stop transcription and exit?")}</p>
-    <button onClick={() => void exit(true)}>{zh ? "停止并退出" : "Stop and exit"}</button>
-    <button onClick={() => { setConfirmStop(false); setExitError(""); }}>{zh ? "取消" : "Cancel"}</button>
+    <p role="alert">{exitError || (t("lite.stopConfirm"))}</p>
+    <button onClick={() => void exit(true)}>{t("lite.stopExit")}</button>
+    <button onClick={() => { setConfirmStop(false); setExitError(""); }}>{t("lite.cancel")}</button>
   </main>;
   if (modelsOpen) return <main className="lite lite-models">
     <button onClick={() => { setModelsOpen(false); void store.reload(); }}>← Voxen Lite</button>
@@ -81,6 +100,7 @@ export default function LiteApp() {
     <QuickPanelApp lite={{ models: store.models, openModels,
       render: ({ settings, controls, busy, save, active }) => <>
         {controls}
+        {conflicts && <small role="status">{t("lite.conflicts", { keys: conflicts })}</small>}
         <label className="lite-line">{t("translation.toggle")}
           <input type="checkbox" checked={settings.translationEnabled}
             disabled={busy || (!settings.translationEnabled && (!status?.available || status.recognitionLanguage !== settings.recognitionLanguage))}
@@ -94,34 +114,47 @@ export default function LiteApp() {
             </button>)}
         </div>}
         {status && !status.available && <small>{settings.recognitionLanguage === "ko"
-          ? (zh ? "韩语仅支持识别" : "Korean supports transcription only")
+          ? (t("lite.korean"))
           : translationProblem(status, t)}</small>}
         <div className="lite-line">
-          <button onClick={() => active ? setConfirmStop(true) : void exit(false)}>
-            {zh ? "退出" : "Exit"}
+          <button className="lite-exit" onClick={() => active ? setConfirmStop(true) : void exit(false)}>
+            {t("lite.exit")}
           </button>
-          <button onClick={openModels}>{zh ? "模型管理" : "Models"}</button>
+          <button disabled={active || busy} onClick={openModels}>{t("lite.models")}</button>
           <button aria-expanded={preferences} onClick={() => setPreferences(!preferences)}>
-            {zh ? "字幕设置" : "Preferences"}
+            {t("lite.preferences")}
           </button>
         </div>
         {preferences && <>
-          <label className="lite-line">{zh ? "界面语言" : "Interface"}
+          <label className="lite-line">{t("lite.interface")}
             <select value={settings.language} disabled={busy}
               onChange={e => void save({ language: e.target.value as typeof settings.language })}>
               <option value="zh-CN">简体中文</option><option value="en-US">English</option>
             </select>
           </label>
+          <label className="lite-line">{t("settings.theme.title")}
+            <select value={settings.theme} disabled={busy}
+              onChange={e => void save({theme: e.target.value as typeof settings.theme})}>
+              {["system","dark","light"].map(theme => <option key={theme} value={theme}>{t("settings.theme." + theme)}</option>)}
+            </select>
+          </label>
+          <CaptionPreset disabled={busy} onApply={patch => void save({subtitle:{...settings.subtitle,...patch}})} />
+          <SilenceDelay value={settings.subtitle.hideAfterSeconds} disabled={busy}
+            onChange={hideAfterSeconds => void save({subtitle: {...settings.subtitle, hideAfterSeconds}})} />
           {(["alwaysOnTop", "clickThrough"] as const).map((key, i) =>
             <label key={key} className="lite-line">
-              {(zh ? ["始终置顶", "鼠标穿透"] : ["Always on top", "Click through"])[i]}
+              {t(i === 0 ? "lite.top" : "lite.click")}
               <input type="checkbox" checked={settings.subtitle[key]} disabled={busy}
                 onChange={e => void save({ subtitle: { ...settings.subtitle, [key]: e.target.checked } })} />
             </label>)}
-          <label className="lite-line">{zh ? "字号" : "Font size"} · {settings.subtitle.fontSize}px
+          <label className="lite-line">{t("lite.size")} · {settings.subtitle.fontSize}px
             <input type="range" min="12" max="40" value={settings.subtitle.fontSize} disabled={busy}
               onChange={e => void save({ subtitle: { ...settings.subtitle, fontSize: +e.target.value } })} />
           </label>
+          <details><summary>{t("lite.keys")}</summary>
+            <ShortcutsSection shortcuts={keys ?? settings.shortcuts} dirtyShortcuts={!!keys && JSON.stringify(keys) !== JSON.stringify(settings.shortcuts)} onChange={setKeys} />
+            <button disabled={!keys || busy} onClick={() => keys && void save({shortcuts: keys}).then(ok => { if (ok) setKeys(null); })}>{t("lite.save")}</button>
+          </details>
         </>}
       </>
     }} />
