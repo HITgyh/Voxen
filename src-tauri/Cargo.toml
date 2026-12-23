@@ -1,6 +1,6 @@
 [package]
 name = "voxen"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 description = "Voxen — Listen locally. Transcribe instantly."
 authors = ["Voxen"]
 edition = "2021"
