@@ -1,7 +1,7 @@
 {
   "name": "voxen",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.5.0-beta.1",
   "description": "Voxen — Listen locally. Transcribe instantly. Local-first real-time multilingual speech recognition for Windows.",
   "type": "module",
   "scripts": {

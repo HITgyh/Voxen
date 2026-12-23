@@ -1,5 +1,9 @@
 # Voxen
 
+[稳定版 v0.4.1](https://github.com/HITgyh/Voxen/releases/tag/v0.4.1) · [测试版 v0.5.0-beta.1](https://github.com/HITgyh/Voxen/releases/tag/v0.5.0-beta.1) · [麦克风使用指南](https://github.com/HITgyh/Voxen/wiki/Microphone-Beta)
+
+标准版和 Lite 的 Beta 均可选择麦克风输入，默认使用应用音频。请为每个版本和渠道保留独立安装目录。
+
 [English](README.md) | **简体中文**
 
 <p align="center">
@@ -8,7 +12,7 @@
 
 <p align="center"><strong>Listen locally. Transcribe instantly.（本地聆听，即时转录。）</strong></p>
 
-Voxen 是一款本地优先的 Windows 桌面应用，用于实时多语言语音识别。它只捕获用户选定的单个 Windows 应用的音频，在设备本地使用 NVIDIA CUDA 加速（或 CPU 回退）完成语音识别，并显示低延迟的实时字幕和浮动字幕窗口——不依赖云端 ASR、账号、遥测或通用大语言模型。
+Voxen 是一款本地优先的 Windows 桌面应用，用于实时多语言语音识别。它默认捕获用户选定的单个 Windows 应用的音频，在设备本地使用 NVIDIA CUDA 加速（或 CPU 回退）完成语音识别，并显示低延迟的实时字幕和浮动字幕窗口——不依赖云端 ASR、账号、遥测或通用大语言模型。
 
 支持的识别语言（仅手动选择）：**英语（默认）、简体中文、日语、德语、葡萄牙语、法语、西班牙语、韩语**。不提供自动语言检测。可选本地翻译（默认关闭，CPU INT8，不联网）可将临时和已确认片段翻译为简体中文，支持双语或仅译文显示，并始终保留原始转录文本：
 

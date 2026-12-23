@@ -1,5 +1,12 @@
 # Changelog
 
+## Voxen v0.5.0-beta.1 (Pre-release)
+
+- Added opt-in microphone transcription and a five-second level check to both Beta editions.
+- Separated preview installation paths, app identities and settings from stable editions.
+- Kept Lite start/stop controls visible and fixed wrapping in the Standard translation panel.
+- [Setup and known limitations](docs/releases/v0.5.0-beta.1.md)
+
 ## Voxen v0.1.1
 
 ### Fixed
