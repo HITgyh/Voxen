@@ -111,6 +111,29 @@ impl NativeInput {
     }
 }
 
+// Keep the exact driver-provided WAVEFORMATEXTENSIBLE alive through Initialize.
+fn initialize_native(
+    client: &IAudioClient,
+) -> Result<(Option<MixFormatDescription>, NativeInput), CaptureErrorInfo> {
+    let ptr = unsafe { client.GetMixFormat() }.map_err(audio_error)?;
+    let mix = describe_mix_format(ptr);
+    let input = mix
+        .as_ref()
+        .and_then(|m| m.format)
+        .filter(|fmt| unsafe { (*ptr).nBlockAlign as usize } == fmt.bytes_per_frame())
+        .ok_or_else(|| failure(UNSUPPORTED))
+        .and_then(NativeInput::new);
+    let initialized = input.and_then(|input| unsafe {
+        client
+            .Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 1_000_000, 0, ptr, None)
+            .map_err(audio_error)
+            .map(|_| input)
+    });
+    unsafe { CoTaskMemFree(Some(ptr.cast())) };
+
+    Ok((mix, initialized?))
+}
+
 struct Stream(IAudioClient);
 impl Drop for Stream {
     fn drop(&mut self) {
@@ -180,22 +203,9 @@ pub fn run(
         }
         drop(client);
         client = activate()?;
-        let ptr = unsafe { client.GetMixFormat() }.map_err(audio_error)?;
-        mix = describe_mix_format(ptr);
-        let input = mix
-            .as_ref()
-            .and_then(|m| m.format)
-            .filter(|fmt| unsafe { (*ptr).nBlockAlign as usize } == fmt.bytes_per_frame())
-            .ok_or_else(|| failure(UNSUPPORTED))
-            .and_then(NativeInput::new);
-        let initialized = input.and_then(|input| unsafe {
-            client
-                .Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 1_000_000, 0, ptr, None)
-                .map_err(audio_error)
-                .map(|_| input)
-        });
-        unsafe { CoTaskMemFree(Some(ptr.cast())) };
-        native = Some(initialized?);
+        let (description, input) = initialize_native(&client)?;
+        mix = description;
+        native = Some(input);
     }
     let format = native
         .as_ref()
@@ -410,6 +420,31 @@ fn active_input_formats_without_recording() {
             mix.format.is_some_and(|fmt| NativeInput::new(fmt).is_ok())
         );
     }
+}
+
+#[test]
+#[ignore = "Requires shared WASAPI inputs; repeatedly initializes clients without starting capture"]
+fn reopen_native_clients_without_recording() {
+    let _com = ComGuard::init_mta().unwrap();
+    let active: Vec<_> = devices()
+        .unwrap()
+        .into_iter()
+        .filter(|(m, _)| m.available)
+        .collect();
+    assert!(!active.is_empty());
+    for _ in 0..50 {
+        for (_, device) in &active {
+            let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }.unwrap();
+            let (_, input) = initialize_native(&client).unwrap();
+            let buffer = unsafe { client.GetBufferSize() }.unwrap();
+            assert!(buffer > 0 && input.format.sample_rate > 0);
+            let _capture: IAudioCaptureClient = unsafe { client.GetService() }.unwrap();
+        }
+    }
+    println!(
+        "{} shared clients initialized and released without Start",
+        active.len() * 50
+    );
 }
 
 #[test]
