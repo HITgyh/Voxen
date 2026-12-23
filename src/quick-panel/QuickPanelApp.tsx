@@ -397,6 +397,14 @@ export function QuickPanelApp({ lite }: { lite?: {
     : "";
 
   if (lite) {
+    const missingSource = !mic.enabled && !confirmedValid;
+    const blocked = missingSource || (mic.enabled && !mic.ready) || modelUnavailable || asrLoading;
+    const hint = captureActive ? "" : missingSource ? t("lite.needSource")
+      : mic.enabled && !mic.ready ? t("lite.needMic")
+      : modelUnavailable ? t("lite.needModel") : asrLoading ? t("quickPanel.modelLoading") : "";
+    const actionLabel = captureActive
+      ? t(mic.test ? "mic.cancel" : captureState === "stopping" ? "quickPanel.stopping" : "lite.stop")
+      : t(busy === "start" ? "quickPanel.starting" : "lite.start");
     return lite.render({
       settings, active: captureActive, busy: busy !== null,
       save: async (patch) => {
@@ -414,7 +422,7 @@ export function QuickPanelApp({ lite }: { lite?: {
         }
       },
       controls: <>
-        <header><strong>{lite.version?.includes("-beta.") ? "Voxen Lite Beta" : "Voxen Lite"}</strong><span>{statusLabel}</span></header>
+        <header><strong>{lite.version?.includes("-beta.") ? "Voxen Lite Beta" : "Voxen Lite"}</strong><span>{!captureActive && blocked && !asrLoading ? t("lite.setup") : statusLabel}</span></header>
         {captureActive && <InputMeter metrics={metrics?.sessionId === capture?.sessionId ? metrics : null} />}
         {mic.controls}
         {!mic.enabled && <>
@@ -438,14 +446,20 @@ export function QuickPanelApp({ lite }: { lite?: {
             <option key={code} value={code}>{t("recognitionLanguage." + code)}</option>)}
         </select>
         {!mic.enabled && sourceUnavailable && <small>{settings.audio.applicationName} · {t("quickPanel.v2.unavailable")}</small>}
-        {modelInfo && !licenseOk && <small>{t("models.acceptLicense")} · {modelInfo.name}</small>}
+        {!captureActive && modelUnavailable && <button className="lite-model-link" disabled={!!busy} onClick={lite.openModels}>
+          {modelInfo && !licenseOk ? t("models.acceptLicense") + " · " + modelInfo.name : t("quickPanel.v2.openModels")} →
+        </button>}
         {(error || notice || captureErrorState || asrError) && <small role="alert">
           {error || notice || (capture?.lastError && localizeBackendError(capture.lastError.code, capture.lastError.message)) || asr?.lastError?.message}
         </small>}
       </>,
       actions: <>
-        <button className="lite-start" data-active={captureActive} disabled={primary.disabled || (!!busy && !captureActive)}
-          onClick={() => void primary.run()}>{mic.test && captureActive ? t("mic.cancel") : primary.label}</button>
+        {hint && <small id="lite-start-hint" role="status">{hint}</small>}
+        <button className="lite-start" data-active={captureActive} aria-describedby={hint ? "lite-start-hint" : undefined}
+          disabled={captureActive ? primary.disabled : blocked || !!busy}
+          onClick={() => void (captureActive ? handleStop() : handleStart())}>
+          <span aria-hidden="true">{captureActive ? "■" : "▶"}</span> {actionLabel}
+        </button>
         <button className="lite-overlay" disabled={!overlay || !!busy}
           onClick={() => void handleToggleOverlay()}>
           {t(overlay?.visible ? "quickPanel.v2.hideSubtitles" : "quickPanel.v2.showSubtitles")}

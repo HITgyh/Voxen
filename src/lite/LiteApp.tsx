@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Toggle } from "../components/Toggle";
 import { QuickPanelApp } from "../quick-panel/QuickPanelApp";
 import { ModelManagerSection } from "../features/settings/ModelManagerSection";
 import { useAppStore } from "../stores/AppStore";
@@ -82,9 +83,10 @@ export default function LiteApp() {
     return () => { void stop.then(unlisten => unlisten()); };
   }, []);
 
-  const preferencesButton = useRef<HTMLButtonElement>(null);
+  const scrollArea = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (preferences) preferencesButton.current?.scrollIntoView({ block: "start" });
+    const area = scrollArea.current;
+    if (area) area.scrollTop = preferences ? area.scrollHeight : 0;
   }, [preferences, modelsOpen]);
   const openModels = () => setModelsOpen(true);
   if (confirmStop || exitError) return <main className="lite">
@@ -103,14 +105,12 @@ export default function LiteApp() {
   return <main className="lite lite-home">
     <QuickPanelApp lite={{ version: store.appInfo?.version, models: store.models, openModels,
       render: ({ settings, controls, actions, busy, save, active }) => <>
-        <div className="lite-scroll">
+        <div ref={scrollArea} className="lite-scroll">
         {controls}
         {conflicts && <small role="status">{t("lite.conflicts", { keys: conflicts })}</small>}
-        <label className="lite-line">{t("translation.toggle")}
-          <input type="checkbox" checked={settings.translationEnabled}
-            disabled={busy || (!settings.translationEnabled && (!status?.available || status.recognitionLanguage !== settings.recognitionLanguage))}
-            onChange={e => void save({ translationEnabled: e.target.checked })} />
-        </label>
+        <Toggle label={t("translation.toggle")} checked={settings.translationEnabled}
+          disabled={busy || (!settings.translationEnabled && (!status?.available || status.recognitionLanguage !== settings.recognitionLanguage))}
+          onChange={translationEnabled => void save({ translationEnabled })} />
         {settings.translationEnabled && <div className="lite-modes">
           {(["original", "bilingual", "translation"] as const).map((mode, i) =>
             <button key={mode} disabled={busy} aria-pressed={settings.subtitleDisplayMode === mode}
@@ -121,15 +121,6 @@ export default function LiteApp() {
         {status && !status.available && <small>{settings.recognitionLanguage === "ko"
           ? (t("lite.korean"))
           : translationProblem(status, t)}</small>}
-        <div className="lite-line">
-          <button className="lite-exit" onClick={() => active ? setConfirmStop(true) : void exit(false)}>
-            {t("lite.exit")}
-          </button>
-          <button disabled={active || busy} onClick={openModels}>{t("lite.models")}</button>
-          <button ref={preferencesButton} aria-expanded={preferences} onClick={() => setPreferences(!preferences)}>
-            {t("lite.preferences")}
-          </button>
-        </div>
         {preferences && <>
           <label className="lite-line">{t("lite.interface")}
             <select value={settings.language} disabled={busy}
@@ -162,7 +153,18 @@ export default function LiteApp() {
           </details>
         </>}
         </div>
-        <footer className="lite-actions">{actions}</footer>
+        <footer className="lite-actions">
+        <div className="lite-line lite-tools">
+          <button className="lite-exit" onClick={() => active ? setConfirmStop(true) : void exit(false)}>
+            {t("lite.exit")}
+          </button>
+          <button disabled={active || busy} onClick={openModels}>{t("lite.models")}</button>
+          <button aria-expanded={preferences} onClick={() => setPreferences(!preferences)}>
+            {t("lite.preferences")}
+          </button>
+        </div>
+          {actions}
+        </footer>
       </>
     }} />
   </main>;

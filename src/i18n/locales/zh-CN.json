@@ -41,7 +41,13 @@
     "save": "保存",
     "loading": "正在加载模型",
     "language": "识别语言",
-    "unavailable": "不可用"
+    "unavailable": "不可用",
+    "start": "开始转录",
+    "stop": "停止转录",
+    "needSource": "请播放音频并选择应用",
+    "needMic": "请选择麦克风并确认使用",
+    "needModel": "请在模型管理中确认许可并安装识别模型",
+    "setup": "待设置"
   },
   "common": {
     "cancel": "取消",
@@ -1375,7 +1381,7 @@
   },
   "translation": {
     "toggle": "翻译",
-    "toggleHint": "可选本地翻译：将临时和已确认的字幕翻译为简体中文（英语/日语/德语/葡萄牙语/法语/西班牙语）。不会延迟语音识别。",
+    "toggleHint": "在本机将实时转录翻译为简体中文。",
     "displayMode": "字幕显示模式",
     "modeOriginal": "原文",
     "modeBilingual": "双语",

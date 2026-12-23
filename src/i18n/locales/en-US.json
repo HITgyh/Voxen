@@ -41,7 +41,13 @@
     "save": "Save",
     "loading": "Loading model",
     "language": "Spoken language",
-    "unavailable": "Unavailable"
+    "unavailable": "Unavailable",
+    "start": "Start transcription",
+    "stop": "Stop transcription",
+    "needSource": "Play audio and select an application.",
+    "needMic": "Select a microphone and confirm access.",
+    "needModel": "Accept the license and install the speech model in Models.",
+    "setup": "Setup required"
   },
   "common": {
     "cancel": "Cancel",
@@ -1375,7 +1381,7 @@
   },
   "translation": {
     "toggle": "Translation",
-    "toggleHint": "Optional local English/Japanese/German/Portuguese/French/Spanish → Simplified Chinese translation of partial and final live segments. Never delays speech recognition.",
+    "toggleHint": "Translate live speech into Simplified Chinese on this device.",
     "displayMode": "Subtitle display mode",
     "modeOriginal": "Original",
     "modeBilingual": "Bilingual",

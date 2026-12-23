@@ -27,7 +27,7 @@ function exercise() {
       backgroundOpacity:0.7,windowOpacity:1,backgroundColor:"#101010",hideAfterSeconds:2},
   };
   const status={state:"capturing",sessionId:"1",updatedAtMs:1,startedAtMs:1,application:source};
-  const model={id:"nemotron-streaming-en-0.6b-q8_0",name:"English",license:"test",installed:true,inferenceSupported:true};
+  const model={id:"nemotron-streaming-en-0.6b-q8_0",name:"English",license:"NVIDIA Open Model License",installed:true,inferenceSupported:true};
   const values={
     list_microphones:[
       {name:"Default input",id:"one",isDefault:true,available:true},
@@ -42,6 +42,12 @@ function exercise() {
     get_translation_status:{available:true,missingModels:[],corruptModels:[],recognitionLanguage:"en"},
     list_sessions:[],list_models:{models:[model]},get_shortcut_status:{shortcuts:[]}
   };
+  const setup = query.get("setup");
+  if (setup) {
+    values.get_capture_status.status={...status,state:"idle",finishedAtMs:2,updatedAtMs:2};
+    if (setup === "source") values.list_capture_sources.sources=[];
+    if (setup === "license") settings.onboarding.acceptedModelIds=[];
+  }
   const calls=[];
   window.isTauri=true;
   mockWindows(overlay?"overlay":"main");
@@ -58,10 +64,30 @@ function exercise() {
     const checkLiteLayout = () => {
       const list=find(".lite-scroll"), root=find(".lite").getBoundingClientRect();
       const start=find(".lite-start").getBoundingClientRect(), overlayButton=find(".lite-overlay").getBoundingClientRect();
+      const tools=find(".lite-tools").getBoundingClientRect();
+      check(list.getBoundingClientRect().bottom<=tools.top && tools.bottom<=start.top,"Lite tools clipped");
       check(list.scrollWidth<=list.clientWidth+1,"Lite content overflows");
       check(list.getBoundingClientRect().bottom<=start.top && start.bottom<=overlayButton.top && overlayButton.bottom<=root.bottom,"Lite actions overlap or clipped");
     };
-    if(lite) checkLiteLayout();
+    if(lite) {
+      checkLiteLayout();
+      if (setup) {
+        check(find(selector).textContent.includes("Start transcription"),"missing permanent start");
+        check(find(selector).disabled && find("#lite-start-hint"),"missing setup guidance");
+        if(setup==="license") check(find(".lite-model-link"),"missing model shortcut");
+        document.title="PASS";
+        return;
+      }
+      check(/Stop transcription|停止转录/.test(find(selector).textContent),"missing stop");
+    } else if (!overlay) {
+      const card=find(".live-translation-controls");
+      const bounds=card.getBoundingClientRect();
+      for(const control of card.querySelectorAll(".toggle,.segmented__item")){
+        const rect=control.getBoundingClientRect();
+        check(rect.right<=bounds.right-9 && rect.left>=bounds.left+9 && control.scrollWidth<=control.clientWidth+1,"translation overflow");
+      }
+      check(card.querySelectorAll(".segmented__item").length===3,"missing translation modes");
+    }
     if (overlay) {
       const segment={seq:1,segmentId:"a",sessionId:"1",text:"This is a long sentence. ".repeat(15),revision:1,isFinal:true};
       await send("transcript-event",segment);
@@ -106,6 +132,12 @@ function exercise() {
         await send("capture-status",{...status,state:"idle",sessionId:"2",startedAtMs:3,finishedAtMs:5,updatedAtMs:5});
         await wait(100);
         check(calls.some(([cmd])=>cmd==="hide_overlay"),"current stop");
+        check(/Start transcription|开始转录/.test(find(selector).textContent) && !find(selector).disabled,"missing start");
+        if (!preview) {
+          values.start_capture={status:{...status,sessionId:"app",startedAtMs:6,updatedAtMs:6},metrics:null};
+          find(selector).click();await wait(100);
+          check(calls.some(([cmd,a])=>cmd==="start_capture" && a.applicationId==="id"),"application start failed");
+        }
       }
     }
     if (!overlay) {
@@ -173,19 +205,20 @@ const server=createServer((request,response)=>{
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const profile=mkdtempSync(join(tmpdir(),"voxen-ui-"));
 try {
-  for(const [edition,lang,theme,width,height,scale] of [
+  for(const [edition,lang,theme,width,height,scale,setup=""] of [
+    ["lite-beta","en-US","dark",400,490,1,"source"],["lite-beta","en-US","dark",350,410,1,"license"],
     ["lite","zh-CN","light",350,410,1],["lite","en-US","dark",400,480,1.25],
     ["standard","zh-CN","dark",1024,680,1.5],["standard","en-US","light",1280,820,2],
     ["lite-beta","en-US","dark",400,490,1],["lite-beta","zh-CN","dark",350,410,1],["standard-beta","en-US","light",1024,680,1],
     ["overlay","zh-CN","dark",460,140,1]
   ]){
-    const url="http://127.0.0.1:"+server.address().port+"/"+(edition==="overlay"?"overlay":"index")+".html?"+new URLSearchParams({edition,lang,theme,width,height});
+    const url="http://127.0.0.1:"+server.address().port+"/"+(edition==="overlay"?"overlay":"index")+".html?"+new URLSearchParams({edition,lang,theme,width,height,setup});
     const {stdout,stderr}=await promisify(execFile)(process.env.CHROMIUM_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe",
       ["--headless","--disable-gpu","--no-first-run","--user-data-dir="+profile,"--window-size="+width+","+height,
        "--force-device-scale-factor="+scale,"--virtual-time-budget=7000","--dump-dom",url],{windowsHide:true,timeout:30000});
     if (!stdout) console.log(stderr.slice(0,200));
     const result=stdout.match(/<title>(.*?)<\/title>/s)?.[1];
-    console.log(edition,lang,theme,scale,result);
+    console.log(edition,lang,theme,scale,setup,result);
     if(result!=="PASS")process.exitCode=1;
   }
 } finally {

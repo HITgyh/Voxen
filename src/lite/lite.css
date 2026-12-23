@@ -74,3 +74,18 @@
   .lite-home .lite-scroll,.lite-actions { gap:6px; }
   .lite-home select,.lite-home .lite-source-row button { min-height:32px; padding-block:5px; }
 }
+
+.lite-home .toggle-row { padding: 2px 0; align-items: center; }
+.lite-home .toggle { margin: 0; }
+.lite-home .toggle:disabled { cursor: not-allowed; }
+.lite-home .lite-model-link {
+  color: var(--accent); text-align: left; font-size: 12px; overflow-wrap: anywhere;
+}
+.lite-tools { gap: 6px; }
+.lite-tools button { flex: 1; white-space: normal; min-width: 0; }
+.lite-home .lite-tools button { padding: 5px 6px; }
+.lite-tools .lite-exit { flex: 0 0 auto; }
+.lite-actions { border-top: 1px solid var(--border); padding-top: 8px; }
+.lite-actions small { text-align: center; line-height: 1.35; }
+.lite-actions .lite-start span { margin-right: 6px; font-size: 11px; }
+.lite-actions .lite-start:disabled { background: var(--surface-3); color: var(--text-soft); opacity: 1; }
