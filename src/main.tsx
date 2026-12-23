@@ -19,7 +19,7 @@ import "./styles/phase7.css";
 import "./styles/phase8.css";
 
 const Root = lazy(async () => {
-  if (isTauri() && await getIdentifier() === "com.voxen.lite") return import("./lite/LiteApp");
+  if (isTauri() && ["com.voxen.lite", "com.voxen.lite.beta"].includes(await getIdentifier())) return import("./lite/LiteApp");
   return { default: (await import("./app/App")).App };
 });
 

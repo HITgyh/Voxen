@@ -74,12 +74,16 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
 
       - name: Tauri release build (no installer bundle)
-        run: npm run tauri build -- --no-bundle
+        run: |
+          $suffix = if ((Get-Content package.json -Raw | ConvertFrom-Json).version.Contains('-')) { '-beta' } else { '' }
+          "SHORT_SUFFIX=$suffix" >> $env:GITHUB_ENV
+          npm run tauri build -- --no-bundle
+          if ($LASTEXITCODE -or !(Test-Path "src-tauri/target/release/voxen$suffix.exe")) { throw "Standard build failed" }
 
       - name: Lite release build (no installer bundle)
         run: |
           node scripts/lite.mjs build --no-bundle
-          if ($LASTEXITCODE -or !(Test-Path src-tauri/target/lite/release/voxen-lite.exe)) { throw "Lite build failed" }
+          if ($LASTEXITCODE -or !(Test-Path "src-tauri/target/lite/release/voxen-lite$env:SHORT_SUFFIX.exe")) { throw "Lite build failed" }
 
       - name: Record hardware-dependent test scope
         if: always()
@@ -94,7 +98,7 @@ jobs:
         with:
           name: voxen-windows-x64-ci-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            src-tauri/target/release/voxen.exe
-            src-tauri/target/lite/release/voxen-lite.exe
+            src-tauri/target/release/voxen${{ env.SHORT_SUFFIX }}.exe
+            src-tauri/target/lite/release/voxen-lite${{ env.SHORT_SUFFIX }}.exe
           retention-days: 7
           if-no-files-found: error

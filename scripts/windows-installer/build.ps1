@@ -15,7 +15,7 @@ try {
     Copy-Item "$PSScriptRoot/Install-OpenMP.ps1" $dir
     Copy-Item "$PSScriptRoot/translation-readme.md" "$dir/README.md"
     Copy-Item "$PSScriptRoot/Intel-notice.txt" "$dir/INTEL_OPENMP_NOTICE.txt"
-    & "$root/node_modules/.bin/tauri.cmd" build --bundles nsis --config "$PSScriptRoot/bundle.json"
+    & node scripts/standard.mjs build --bundles nsis
     if ($LASTEXITCODE) { throw 'Installer build failed' }
     & "$root/scripts/verify-release.ps1" -Tag $Tag -OnlineOpenMP -OutputDir $OutputDir
     if ($LASTEXITCODE) { throw 'Release checks failed' }

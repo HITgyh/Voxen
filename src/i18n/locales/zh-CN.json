@@ -109,7 +109,11 @@
     "internal_error": "发生内部错误。",
     "asr_stop_timeout": "语音识别未能及时停止。",
     "source_change_while_capturing": "更改音频源前请先停止转录。当前会话会先安全保存。",
-    "language_change_while_capturing": "请先停止转录再更改识别语言。当前会话保持原语言与模型；新选择将应用于下一次会话。"
+    "language_change_while_capturing": "请先停止转录再更改识别语言。当前会话保持原语言与模型；新选择将应用于下一次会话。",
+    "mic_denied": "请在 Windows 设置 → 隐私和安全性 → 麦克风中允许桌面应用访问，然后重试。",
+    "mic_busy": "请关闭独占麦克风的程序，再重试。",
+    "mic_format": "请在 Windows 声音设置中选择兼容的共享音频格式。",
+    "mic_unavailable": "麦克风不可用。请重新连接或启用设备，刷新列表后重新选择。"
   },
   "navigation": {
     "dashboard": {
@@ -910,6 +914,7 @@
     "noModelLoaded": "未加载模型",
     "engineChecking": "正在检查……",
     "engineNoBackend": "引擎报告已加载模型但尚无活动后端。请刷新状态。",
+    "sharedRemoval": "此模型由标准版、Lite 及其测试版共享。删除后，所有版本都需要重新下载才能使用。",
     "removeIntro": "删除本地模型文件",
     "downloadProgressAria": "模型下载进度",
     "confirmRemovalAria": "确认删除模型",
@@ -1398,5 +1403,20 @@
     "runtime": "运行时",
     "requiredModels": "所需模型：",
     "segmentFailed": "该片段翻译失败，已显示原文。"
+  },
+  "mic": {
+    "input": "音频来源",
+    "app": "应用音频",
+    "label": "麦克风",
+    "testing": "正在测试麦克风",
+    "using": "麦克风使用中",
+    "choose": "选择输入设备",
+    "default": "系统默认",
+    "disabled": "不可用",
+    "missing": "请连接或启用设备，刷新后选择麦克风。",
+    "confirm": "允许本次使用所选麦克风，仅在测试或转录时采集，不保存录音。",
+    "test": "测试音量 · 5 秒",
+    "cancel": "停止测试",
+    "start": "开始麦克风转录"
   }
 }

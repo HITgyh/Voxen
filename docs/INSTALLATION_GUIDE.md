@@ -3,6 +3,15 @@
 Voxen currently targets **Windows 11 x64**. Release builds are distributed as an NSIS per-user
 installer plus a `SHA256SUMS.txt` file on GitHub Releases.
 
+## Optional microphone input in Beta
+
+For this feature use a Standard Beta or Lite Beta package. Keep its separate installation directory. Stable builds do not expose microphone access. Both channels share downloaded models, but have separate settings and histories.
+
+1. In Windows Settings → Privacy & security → Microphone, allow microphone access and desktop app access. Check Settings → System → Sound → Input.
+2. Select **Microphone · Beta** in the main window and confirm the device. The default is marked. Refresh after connecting a new device.
+3. Confirm access and click **Test level**. Speak and check the meter. The test stops after five seconds. No speech model is needed for this test.
+4. Install the recognition model for the selected language, then start transcription. Stop before switching inputs. If a device is busy, close the app holding exclusive access. If disconnected, reconnect and explicitly select it again.
+
 ## 1. System requirements
 
 - Windows 11 x64 (Windows 10 build 20348+ minimum for WASAPI process loopback).

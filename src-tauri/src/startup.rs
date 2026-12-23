@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
 
-pub const STARTUP_VALUE_NAME: &str = "Voxen";
+use crate::edition::current;
 pub const STARTUP_REGISTRY_PATH: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -66,7 +66,7 @@ fn status_from_command(
         matches_current_executable,
         executable_path,
         registered_command,
-        value_name: STARTUP_VALUE_NAME.to_string(),
+        value_name: current().name.to_string(),
         registry_path: format!(r"HKCU\{STARTUP_REGISTRY_PATH}"),
     }
 }
@@ -261,7 +261,7 @@ pub fn startup_status_for(value_name: &str) -> Result<StartupStatus, AppError> {
 }
 
 pub fn get_startup_status() -> StartupStatus {
-    match startup_status_for(STARTUP_VALUE_NAME) {
+    match startup_status_for(current().name) {
         Ok(status) => status,
         Err(error) => {
             let executable = std::env::current_exe()
@@ -272,7 +272,7 @@ pub fn get_startup_status() -> StartupStatus {
                 matches_current_executable: false,
                 executable_path: executable,
                 registered_command: None,
-                value_name: STARTUP_VALUE_NAME.to_string(),
+                value_name: current().name.to_string(),
                 registry_path: format!(r"HKCU\{STARTUP_REGISTRY_PATH}"),
             }
             .tap_error(&error)
@@ -295,11 +295,11 @@ pub fn set_start_with_windows(enabled: bool) -> Result<StartupStatus, AppError> 
     let executable = current_executable()?;
     if enabled {
         let command = format_startup_command(&executable);
-        write_startup_command_for(STARTUP_VALUE_NAME, Some(&command))?;
+        write_startup_command_for(current().name, Some(&command))?;
     } else {
-        write_startup_command_for(STARTUP_VALUE_NAME, None)?;
+        write_startup_command_for(current().name, None)?;
     }
-    let command = read_startup_command_for(STARTUP_VALUE_NAME)?;
+    let command = read_startup_command_for(current().name)?;
     Ok(status_from_command(executable, command))
 }
 

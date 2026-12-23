@@ -157,7 +157,11 @@ if ($Lite) {
     $target = if ($env:VOXEN_LITE_TARGET_DIR) { $env:VOXEN_LITE_TARGET_DIR } else { Join-Path $target "lite" }
 }
 $bundledResourcesRoot = Join-Path $target "release"
-$binary = if ($Lite) { "voxen-lite.exe" } else { "voxen.exe" }
+$preview = $version -ne $baseVersion
+$product = if ($Lite) { "Voxen Lite" } else { "Voxen" }
+$identifier = if ($Lite) { "com.voxen.lite" } else { "com.voxen.desktop" }
+if ($preview) { $product += " Beta"; $identifier += ".beta" }
+$binary = $product.ToLowerInvariant().Replace(" ", "-") + ".exe"
 foreach ($relative in @(
     "vad\silero_vad.onnx",
     "onnxruntime\onnxruntime.dll",
@@ -201,7 +205,6 @@ if (($validAppVersions -notcontains $appProductVersion) -and ($validAppVersions 
 }
 
 Write-Host "==> Verifying NSIS installer and bundled files" -ForegroundColor Cyan
-$product = if ($Lite) { "Voxen Lite" } else { "Voxen" }
 $installerName = "$($product)_$($version)_x64-setup.exe"
 $installerPath = Join-Path $bundledResourcesRoot "bundle/nsis/$installerName"
 $installerName = $installerName.Replace(" ", "-")
@@ -214,6 +217,9 @@ if ($installerMachine -ne 0x014C) {
 $nsiPath = Join-Path $bundledResourcesRoot "nsis/x64/installer.nsi"
 Assert-FileExists $nsiPath "generated NSIS script"
 $nsiContent = Get-Content -LiteralPath $nsiPath -Raw
+foreach ($expected in @("PRODUCTNAME `"$product`"", "BUNDLEID `"$identifier`"", "MAINBINARYNAME `"$([IO.Path]::GetFileNameWithoutExtension($binary))`"")) {
+    if (!$nsiContent.Contains("!define $expected")) { throw "Wrong installer identity: $expected" }
+}
 if ($OnlineOpenMP -and ($nsiContent -match '(?im)^\s*File\s+.*libiomp5md\.dll' -or $nsiContent -notmatch 'optional-openmp\.nsh')) {
     throw "Wrong NSIS runtime packaging"
 }
@@ -258,7 +264,7 @@ $checksumLine = "$hash  $installerName"
 $checksumPath = Join-Path $OutputDir "SHA256SUMS.txt"
 $lines = @($checksumLine)
 if ($Lite) {
-    $standard = "Voxen_$($version)_x64-setup.exe"
+    $standard = if ($preview) { "Voxen-Beta_$($version)_x64-setup.exe" } else { "Voxen_$($version)_x64-setup.exe" }
     $standardHash = (Get-FileHash -LiteralPath (Join-Path $OutputDir $standard)).Hash.ToLowerInvariant()
     $lines = @("$standardHash  $standard", $checksumLine)
 }

@@ -97,6 +97,10 @@ jobs:
           $checksums = @(Get-Content release-assets/SHA256SUMS.txt)
           if ($checksums.Count -ne 2) { throw 'Expected two installer checksums' }
           foreach ($edition in $editions) {
+            if ($version.Contains('-')) {
+              $edition.Name += '-Beta'
+              $edition.Exe = $edition.Name.ToLowerInvariant() + '.exe'
+            }
             $name = "$($edition.Name)_$($version)_x64-setup.exe"
             $hash = (Get-FileHash "release-assets/$name").Hash.ToLowerInvariant()
             if ($checksums -cnotcontains "$hash  $name") { throw "Invalid checksum for $name" }
@@ -162,6 +166,9 @@ jobs:
           if (Compare-Object $uploadedNames $expectedNames) {
             throw "Uploaded release assets do not match expected files. Actual: $($uploadedNames -join ', '); expected: $($expectedNames -join ', ')."
           }
+          if ($view.prerelease -ne ($tag -match "-")) {
+            throw "Draft release channel does not match $tag"
+          }
           if ($view.draft -ne $true) {
             throw "Release was expected to remain a draft until verification completes."
           }
@@ -180,12 +187,29 @@ jobs:
           $tag = $env:RELEASE_TAG
           $remote = gh api "repos/$env:GH_REPO/commits/$tag" --jq .sha
           if ($remote -ne (git rev-parse HEAD)) { throw "Remote tag changed" }
-          & gh release edit $tag --repo $env:GH_REPO --draft=false
+          $preview = $tag -match "-"
+          $publishArgs = @("release", "edit", $tag, "--repo", $env:GH_REPO, "--draft=false")
+          if ($preview) {
+            $stable = gh api "repos/$env:GH_REPO/releases/latest" --jq .tag_name
+            if ($LASTEXITCODE -ne 0 -or !$stable -or $stable -notmatch '^v\d+\.\d+\.\d+$') {
+              throw "Cannot establish the current stable release"
+            }
+            $publishArgs += @("--prerelease", "--latest=false")
+          }
+          & gh @publishArgs
           if ($LASTEXITCODE -ne 0) {
             throw "gh release edit --draft=false failed with exit code $LASTEXITCODE"
           }
-          $view = gh release view $tag --repo $env:GH_REPO --json isDraft,url,assets | ConvertFrom-Json
+          $view = gh release view $tag --repo $env:GH_REPO --json isDraft,isPrerelease,url,assets | ConvertFrom-Json
           if ($view.isDraft -ne $false) { throw "Release $tag is still a draft after publishing." }
+          if ($view.isPrerelease -ne $preview) { throw "Published release channel does not match $tag" }
+          if ($preview) {
+            $latest = gh api "repos/$env:GH_REPO/releases/latest" --jq .tag_name
+            if ($LASTEXITCODE -ne 0 -or $latest -ne $stable) {
+              throw "Latest changed during preview publication (expected $stable, got $latest)"
+            }
+            Write-Host "Stable release remains $latest"
+          }
           Write-Host "Published release: $($view.url)"
           Write-Host "Assets: $(@($view.assets | ForEach-Object { $_.name }) -join ', ')"
 

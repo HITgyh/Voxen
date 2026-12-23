@@ -1350,3 +1350,14 @@ body.overlay-body .overlay-line {
 .source-detail__capture-row { flex-wrap:wrap; }
 .overlay-captions > .overlay-line > span { min-width:0; overflow-wrap:anywhere; }
 .overlay-captions .overlay-line--translation:not(.overlay-line--previous) { opacity:.96; }
+
+.mic-controls { display: grid; gap: 8px; min-width: 0; margin-bottom: 8px; }
+.mic-controls .mic-row { display: flex; gap: 8px; }
+.mic-controls select, .mic-controls button {
+  min-width: 0; max-width: 100%; color: var(--text); background: var(--bg-soft);
+  padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px;
+}
+.mic-controls select { flex: 1; width: 100%; }
+.mic-controls button:disabled { opacity: .55; }
+.mic-controls label, .mic-controls small { font-size: 13px; overflow-wrap: anywhere; color: var(--text-soft); }
+.mic-controls strong { color: var(--teal); overflow-wrap: anywhere; }

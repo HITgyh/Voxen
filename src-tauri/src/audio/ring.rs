@@ -149,6 +149,13 @@ pub fn default_ring(frame_rate: u32) -> (AudioRingProducer, AudioRingConsumer) {
     bounded_audio_ring(frame_rate, DEFAULT_RING_SECONDS)
 }
 
+// Wake the processor even if thread creation fails or a capture worker unwinds.
+impl Drop for AudioRingProducer {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 impl AudioRingProducer {
     /// Non-blocking push. Never waits for the consumer.
     pub fn try_push(&self, packet: RawAudioPacket) -> PushOutcome {

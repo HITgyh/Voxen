@@ -231,6 +231,20 @@ pub struct ShortcutSettings {
 
 impl Default for ShortcutSettings {
     fn default() -> Self {
+        Self::for_edition(crate::edition::current())
+    }
+}
+
+impl ShortcutSettings {
+    pub fn for_edition(edition: crate::edition::Edition) -> Self {
+        if edition.preview || edition.lite {
+            return Self {
+                start_stop: String::new(),
+                toggle_overlay: String::new(),
+                show_main: String::new(),
+                toggle_follow: String::new(),
+            };
+        }
         Self {
             start_stop: "Ctrl+Shift+R".to_string(),
             toggle_overlay: "Ctrl+Shift+O".to_string(),

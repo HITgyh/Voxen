@@ -1697,6 +1697,7 @@ mod tests {
                     title: format!("Phase 10 validation {id}"),
                     source_application: Some("FLEURS validation".to_string()),
                     source_process_id: None,
+                    source_microphone: None,
                     source_executable: None,
                     model_id: Some(model_id.to_string()),
                     recognition_language: Some(language.clone()),

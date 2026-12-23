@@ -2,10 +2,12 @@
 //! loopback capture via `ActivateAudioInterfaceAsync` and
 //! `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`.
 //!
-//! No microphone and no output-device loopback fallback is implemented here.
+//! Capture endpoints are explicit inputs, never a fallback for process loopback.
 
 #![cfg(target_os = "windows")]
 
+pub mod mic;
+use crate::audio::capture::LiveSource;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
@@ -844,10 +846,26 @@ pub struct LoopbackCaptureHandle {
 /// Start process-tree loopback capture on a dedicated thread. The capture
 /// thread only reads WASAPI packets and pushes them into the bounded ring; it
 /// never waits for resampling, VAD or ASR inference.
+#[cfg(test)]
 pub fn spawn_process_loopback_capture(
     source: ApplicationSource,
     producer: AudioRingProducer,
 ) -> Result<LoopbackCaptureHandle, AppError> {
+    spawn_capture(
+        LiveSource::Application(source),
+        producer,
+        Arc::new(AtomicBool::new(false)),
+    )
+}
+
+pub fn spawn_capture(
+    source: LiveSource,
+    producer: AudioRingProducer,
+    session_stop: Arc<AtomicBool>,
+) -> Result<LoopbackCaptureHandle, AppError> {
+    if matches!(source, LiveSource::Microphone(_)) {
+        crate::edition::require_microphone()?;
+    }
     let stop = Arc::new(AtomicBool::new(false));
     let thread_stop = Arc::clone(&stop);
     let (setup_tx, setup_rx) = mpsc::channel();
@@ -856,8 +874,14 @@ pub fn spawn_process_loopback_capture(
     let thread = thread::Builder::new()
         .name("voxen-capture".to_string())
         .spawn(move || {
-            let outcome =
-                run_capture_thread(&source, &producer, thread_stop, &setup_tx, &device_tx);
+            let outcome = match source {
+                LiveSource::Application(source) => {
+                    run_capture_thread(&source, &producer, thread_stop, &setup_tx, &device_tx)
+                }
+                LiveSource::Microphone(mic) => {
+                    mic::live(&mic, &producer, &thread_stop, &session_stop, &setup_tx)
+                }
+            };
             producer.close();
             let _ = outcome_tx.send(outcome);
         })

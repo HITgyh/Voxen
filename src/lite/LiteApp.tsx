@@ -82,23 +82,28 @@ export default function LiteApp() {
     return () => { void stop.then(unlisten => unlisten()); };
   }, []);
 
+  const preferencesButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (preferences) preferencesButton.current?.scrollIntoView({ block: "start" });
+  }, [preferences, modelsOpen]);
   const openModels = () => setModelsOpen(true);
   if (confirmStop || exitError) return <main className="lite">
-    <strong>Voxen Lite</strong>
+    <strong>{store.appInfo?.name ?? "Voxen Lite"}</strong>
     <p role="alert">{exitError || (t("lite.stopConfirm"))}</p>
     <button onClick={() => void exit(true)}>{t("lite.stopExit")}</button>
     <button onClick={() => { setConfirmStop(false); setExitError(""); }}>{t("lite.cancel")}</button>
   </main>;
   if (modelsOpen) return <main className="lite lite-models">
-    <button onClick={() => { setModelsOpen(false); void store.reload(); }}>← Voxen Lite</button>
+    <button onClick={() => { setModelsOpen(false); void store.reload(); }}>← {store.appInfo?.name ?? "Voxen Lite"}</button>
     {language && <ModelManagerSection
       visibleIds={[routedModelId(language), ...translationRouteForLanguage(language).modelIds]}
     />}
   </main>;
 
-  return <main className="lite">
-    <QuickPanelApp lite={{ models: store.models, openModels,
-      render: ({ settings, controls, busy, save, active }) => <>
+  return <main className="lite lite-home">
+    <QuickPanelApp lite={{ version: store.appInfo?.version, models: store.models, openModels,
+      render: ({ settings, controls, actions, busy, save, active }) => <>
+        <div className="lite-scroll">
         {controls}
         {conflicts && <small role="status">{t("lite.conflicts", { keys: conflicts })}</small>}
         <label className="lite-line">{t("translation.toggle")}
@@ -121,7 +126,7 @@ export default function LiteApp() {
             {t("lite.exit")}
           </button>
           <button disabled={active || busy} onClick={openModels}>{t("lite.models")}</button>
-          <button aria-expanded={preferences} onClick={() => setPreferences(!preferences)}>
+          <button ref={preferencesButton} aria-expanded={preferences} onClick={() => setPreferences(!preferences)}>
             {t("lite.preferences")}
           </button>
         </div>
@@ -156,6 +161,8 @@ export default function LiteApp() {
             <button disabled={!keys || busy} onClick={() => keys && void save({shortcuts: keys}).then(ok => { if (ok) setKeys(null); })}>{t("lite.save")}</button>
           </details>
         </>}
+        </div>
+        <footer className="lite-actions">{actions}</footer>
       </>
     }} />
   </main>;

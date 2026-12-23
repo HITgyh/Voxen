@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
+import { useAppStore } from "../../stores/AppStore";
 import { Button } from "../../components/Button";
 import { Icon } from "../../components/Icon";
 import { SectionCard } from "../../components/SectionCard";
@@ -59,6 +60,7 @@ const DEFAULT_SHORTCUTS: ShortcutSettings = {
 };
 
 export function ShortcutsSection({ shortcuts, onChange, dirtyShortcuts }: ShortcutsSectionProps) {
+  const { appInfo } = useAppStore();
   const { t } = useTranslation();
   const [status, setStatus] = useState<ShortcutStatusResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -163,7 +165,10 @@ export function ShortcutsSection({ shortcuts, onChange, dirtyShortcuts }: Shortc
         <Button
           size="sm"
           variant="secondary"
-          onClick={() => onChange({ ...DEFAULT_SHORTCUTS })}
+          disabled={!appInfo}
+          onClick={() => onChange(appInfo?.name === "Voxen" ? { ...DEFAULT_SHORTCUTS } : {
+            startStop: "", toggleOverlay: "", showMain: "", toggleFollow: "",
+          })}
         >{t("settings.shortcuts.restoreDefaults")}</Button>
         <span className="action-hint">
           {t("settings.shortcuts.backend", { backend: status?.backend ?? "Win32 RegisterHotKey (MOD_NOREPEAT)" })}

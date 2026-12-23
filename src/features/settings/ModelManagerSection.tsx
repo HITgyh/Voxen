@@ -606,7 +606,7 @@ export function ModelManagerSection({
                 <div className="model-card__confirm" role="alertdialog" aria-label={t("models.confirmRemovalAria")}>
                   <span>
                     {t("models.removeIntro")} <strong>{model.filename}</strong> ({formatBytes(model.sizeBytes)})?
-                    This cannot be undone; you can download it again later.
+                    {" "}{t("models.sharedRemoval")}
                   </span>
                   <div className="inline-actions">
                     <Button

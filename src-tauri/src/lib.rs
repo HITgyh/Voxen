@@ -2,6 +2,7 @@ mod actions;
 mod asr;
 mod audio;
 mod commands;
+mod edition;
 mod error;
 mod events;
 mod export;
@@ -67,14 +68,14 @@ impl AppState {
 
         let settings_store = SettingsStore::new(paths.settings_file.clone());
         let mut settings = settings_store.load()?;
-        if paths
-            .config_dir
-            .file_name()
-            .is_some_and(|n| n == "com.voxen.lite")
-        {
+        if let Some(full_id) = match paths.config_dir.file_name().and_then(|s| s.to_str()) {
+            Some("com.voxen.lite") => Some("com.voxen.desktop"),
+            Some("com.voxen.lite.beta") => Some("com.voxen.desktop.beta"),
+            _ => None,
+        } {
             let full = paths
                 .config_dir
-                .with_file_name("com.voxen.desktop")
+                .with_file_name(full_id)
                 .join("settings.json");
             if let Some(previous) = std::fs::read(full)
                 .ok()
@@ -216,6 +217,10 @@ fn create_configured_window(
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
+            edition::initialize(
+                &app.config().identifier,
+                app.config().product_name.as_deref(),
+            )?;
             let paths = AppPaths::resolve(app.handle())?;
             let sink: SharedEventSink = Arc::new(TauriEventSink::new(app.handle().clone()));
             let state = AppState::initialize_with_sink(paths, sink)?;
@@ -233,7 +238,7 @@ pub fn run() {
             // Quick Panel initial state calls get_overlay_state, so create it
             // after OverlayManager is managed; its own manager is registered
             // immediately after creation.
-            if app.config().identifier != "com.voxen.lite" {
+            if !crate::edition::current().lite {
                 create_configured_window(app, QUICK_PANEL_LABEL)?;
                 let quick_panel = QuickPanelManager::new(app.handle().clone())?;
                 app.manage(quick_panel);
@@ -354,6 +359,8 @@ pub fn run() {
             commands::asr::stop_transcription,
             commands::asr::pick_wav_file,
             commands::capture::list_capture_sources,
+            commands::capture::list_microphones,
+            commands::capture::start_microphone,
             commands::capture::get_capture_status,
             commands::capture::start_capture,
             commands::capture::stop_capture,
@@ -456,6 +463,26 @@ mod tests {
             previous.onboarding.accepted_model_ids
         );
         assert!(settings.audio.application_id.is_none());
+
+        // A preview must not silently adopt a stable user's model consent.
+        let preview = dir.path().join("com.voxen.lite.beta");
+        let open = || {
+            AppState::initialize(AppPaths::from_dirs(preview.clone(), preview.clone()))
+                .unwrap()
+                .settings_snapshot()
+        };
+        assert!(open().onboarding.accepted_model_ids.is_empty());
+        let beta_full = dir.path().join("com.voxen.desktop.beta");
+        std::fs::create_dir_all(&beta_full).unwrap();
+        SettingsStore::new(beta_full.join("settings.json"))
+            .save(&previous)
+            .unwrap();
+        let beta = open();
+        assert_eq!(
+            beta.onboarding.accepted_model_ids,
+            previous.onboarding.accepted_model_ids
+        );
+        assert!(beta.audio.application_id.is_none());
     }
 
     #[test]

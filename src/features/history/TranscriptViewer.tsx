@@ -599,8 +599,8 @@ export function TranscriptViewer({
         )}
         <div className="viewer-meta__grid">
           <div>
-            <span>{t("transcriptViewer.sourceApplication")}</span>
-            <strong>{session.sourceApplication ?? "—"}</strong>
+            <span>{t(session.sourceMicrophone ? "mic.input" : "transcriptViewer.sourceApplication")}</span>
+            <strong>{session.sourceMicrophone ? t("mic.label") + " · " + session.sourceMicrophone : session.sourceApplication ?? "—"}</strong>
           </div>
           <div>
             <span>{t("transcriptViewer.sourceProcess")}</span>

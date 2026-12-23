@@ -517,7 +517,7 @@ export function HistoryPage() {
                         </td>
                         <td>
                           <span className="history-source">
-                            {session.sourceApplication ?? "—"}
+                            {session.sourceMicrophone ? t("mic.label") + " · " + session.sourceMicrophone : session.sourceApplication ?? "—"}
                             {session.sourceProcessId !== null && (
                               <span className="table-sub">PID {session.sourceProcessId}</span>
                             )}

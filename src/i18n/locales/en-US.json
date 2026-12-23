@@ -109,7 +109,11 @@
     "internal_error": "An internal error occurred.",
     "asr_stop_timeout": "Speech recognition did not stop in time.",
     "source_change_while_capturing": "Stop transcription before changing the audio source. The current session will be finalized safely first.",
-    "language_change_while_capturing": "Stop transcription before changing the recognition language. The current session keeps its language and model; the new selection applies to the next session."
+    "language_change_while_capturing": "Stop transcription before changing the recognition language. The current session keeps its language and model; the new selection applies to the next session.",
+    "mic_denied": "Allow desktop microphone access in Windows Privacy settings and retry.",
+    "mic_busy": "Close apps using the microphone exclusively and retry.",
+    "mic_format": "Check the shared audio format in Windows Sound settings.",
+    "mic_unavailable": "Reconnect or enable the microphone, refresh and select it again."
   },
   "navigation": {
     "dashboard": {
@@ -910,6 +914,7 @@
     "noModelLoaded": "no model loaded",
     "engineChecking": "Checking…",
     "engineNoBackend": "Engine reports a loaded model but no active backend yet. Refresh status.",
+    "sharedRemoval": "Standard, Lite and their preview versions share this model. Removing it affects all of them until it is downloaded again.",
     "removeIntro": "Remove the local model file",
     "downloadProgressAria": "Model download progress",
     "confirmRemovalAria": "Confirm model removal",
@@ -1398,5 +1403,20 @@
     "runtime": "Runtime",
     "requiredModels": "Required models:",
     "segmentFailed": "Translation failed for this segment; original text is shown."
+  },
+  "mic": {
+    "input": "Audio source",
+    "app": "Application audio",
+    "label": "Microphone",
+    "testing": "Testing microphone",
+    "using": "Microphone in use",
+    "choose": "Choose an input",
+    "default": "System default",
+    "disabled": "Unavailable",
+    "missing": "Connect or enable a microphone, refresh and select it.",
+    "confirm": "Allow this microphone for testing or transcription. No audio recording is saved.",
+    "test": "Test level · 5 s",
+    "cancel": "Stop test",
+    "start": "Transcribe microphone"
   }
 }

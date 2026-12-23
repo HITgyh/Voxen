@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use crate::asr::worker::{AsrManager, LiveAsrControl, LiveAudioInput, LiveJob, ModelLoadSpec};
 use crate::audio::capture::{
-    capture_format, is_recoverable_capture_code, ApplicationSource, CaptureErrorInfo,
-    CaptureMetrics, CaptureRecoveryDiagnostics, CaptureSnapshot, CaptureState, CaptureStatus,
+    capture_format, is_recoverable_capture_code, CaptureErrorInfo, CaptureMetrics,
+    CaptureRecoveryDiagnostics, CaptureSnapshot, CaptureState, CaptureStatus, LiveSource,
     CAPTURE_SAMPLE_RATE,
 };
 use crate::audio::format::AudioConverter;
@@ -31,13 +31,15 @@ use crate::sessions::SessionManager;
 use crate::settings::BackendPreference;
 use crate::storage::SessionStatus as StoredSessionStatus;
 
+#[cfg(test)]
+use crate::audio::capture::ApplicationSource;
 pub const LIVE_QUEUE_CAPACITY: usize = 256;
 
 #[derive(Debug, Clone)]
 pub struct LiveSessionConfig {
     pub session_id: String,
     pub stream_id: String,
-    pub source: ApplicationSource,
+    pub source: LiveSource,
     pub model: ModelLoadSpec,
     pub recognition_language: String,
     pub backend: BackendPreference,
@@ -51,6 +53,7 @@ struct ActiveSession {
 }
 
 pub struct CaptureManager {
+    pub(crate) start_guard: Mutex<()>,
     paths: AppPaths,
     asr: Arc<AsrManager>,
     sink: SharedEventSink,
@@ -64,6 +67,7 @@ impl CaptureManager {
     pub fn new(paths: AppPaths, asr: Arc<AsrManager>, sink: SharedEventSink) -> Self {
         let vad_config = VadConfig::default();
         Self {
+            start_guard: Mutex::new(()),
             paths,
             asr,
             sink,
@@ -132,38 +136,37 @@ impl CaptureManager {
 
     pub fn start(&self, config: LiveSessionConfig) -> Result<CaptureSnapshot, AppError> {
         self.reap_finished();
-        {
-            let guard = self.active.lock().unwrap_or_else(|e| e.into_inner());
-            if guard.is_some() {
-                return Err(AppError::new(
-                    "capture_busy",
-                    "A live capture session is already active. Stop it before starting another.",
-                ));
-            }
-        }
-        if !config.source.capture_supported {
+        let mut guard = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_some() {
             return Err(AppError::new(
-                "application_unavailable",
-                config
-                    .source
-                    .capture_support_reason
-                    .clone()
-                    .unwrap_or_else(|| "The selected application cannot be captured.".to_string()),
+                "capture_busy",
+                "A live capture session is already active. Stop it before starting another.",
             ));
         }
-        #[cfg(target_os = "windows")]
-        {
-            if !windows::process_matches_source(&config.source) {
+        if let Some(source) = config.source.app() {
+            if !source.capture_supported {
                 return Err(AppError::new(
+                    "application_unavailable",
+                    source.capture_support_reason.clone().unwrap_or_else(|| {
+                        "The selected application cannot be captured.".to_string()
+                    }),
+                ));
+            }
+            #[cfg(target_os = "windows")]
+            {
+                if !windows::process_matches_source(source) {
+                    return Err(AppError::new(
                     "application_unavailable",
                     format!(
                         "{} (PID {}) is no longer running or was replaced by another process. Refresh the application list and select it again.",
-                        config.source.display_name, config.source.process_id
+                        source.display_name, source.process_id
                     ),
                 ));
+                }
             }
+        } else {
+            crate::edition::require_microphone()?;
         }
-
         let session_id = config.session_id.clone();
         let stream_id = config.stream_id.clone();
         let stop = Arc::new(AtomicBool::new(false));
@@ -175,7 +178,14 @@ impl CaptureManager {
             status.state = CaptureState::Starting;
             status.session_id = Some(session_id.clone());
             status.stream_id = Some(stream_id);
-            status.application = Some(config.source.clone());
+            match &config.source {
+                LiveSource::Application(a) => status.application = Some(a.clone()),
+                LiveSource::Microphone(m) => {
+                    status.microphone = Some(m.clone());
+                    status.scope = "microphone".into();
+                    status.backend = "wasapi_input".into();
+                }
+            }
             status.started_at_ms = Some(now_ms());
             status.finished_at_ms = None;
             status.stop_reason = None;
@@ -208,18 +218,29 @@ impl CaptureManager {
         let supervisor = thread::Builder::new()
             .name("voxen-capture-session".to_string())
             .spawn(move || run_supervisor(ctx))
-            .map_err(|error| AppError::io("Failed to spawn capture supervisor thread", error))?;
+            .map_err(|error| {
+                let failure = AppError::io("Failed to spawn capture supervisor thread", error);
+                set_status(&self.status, &self.sink, |s| {
+                    s.state = CaptureState::Error;
+                    s.finished_at_ms = Some(now_ms());
+                    s.last_error = Some(CaptureErrorInfo::new(
+                        "capture_start_failed",
+                        failure.message.clone(),
+                        None,
+                        false,
+                    ));
+                });
+                failure
+            })?;
 
+        *guard = Some(ActiveSession {
+            stop: stop.clone(),
+            supervisor,
+        });
+        drop(guard);
         match ready_rx.recv_timeout(Duration::from_secs(25)) {
-            Ok(Ok(())) => {
-                let mut guard = self.active.lock().unwrap_or_else(|e| e.into_inner());
-                *guard = Some(ActiveSession { stop, supervisor });
-                Ok(self.snapshot())
-            }
-            Ok(Err(error)) => {
-                let _ = supervisor.join();
-                Err(error)
-            }
+            Ok(Ok(())) => Ok(self.snapshot()),
+            Ok(Err(error)) => Err(error),
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
                 Err(AppError::new(
@@ -228,6 +249,91 @@ impl CaptureManager {
                 ))
             }
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn test_microphone(
+        &self,
+        mic: crate::audio::capture::Microphone,
+    ) -> Result<CaptureSnapshot, AppError> {
+        crate::edition::require_microphone()?;
+        self.reap_finished();
+        let mut guard = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_some() {
+            return Err(AppError::new(
+                "capture_busy",
+                "Stop capture before testing.",
+            ));
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancel = stop.clone();
+        let status = self.status.clone();
+        let sink = self.sink.clone();
+        let metrics = self.metrics.clone();
+        let mut initial = CaptureStatus::idle();
+        initial.scope = "microphone_test".into();
+        initial.backend = "wasapi_input".into();
+        initial.microphone = Some(mic.clone());
+        initial.state = CaptureState::Starting;
+        initial.started_at_ms = Some(now_ms());
+        initial.stream_id = Some(uuid::Uuid::new_v4().to_string());
+        let (tx, rx) = mpsc::channel();
+        let supervisor = thread::Builder::new()
+            .name("voxen-mic-test".into())
+            .spawn(move || {
+                if rx.recv().is_err() {
+                    return;
+                }
+                let mut last = Instant::now();
+                let mut peak = 0f32;
+                let result = windows::mic::run(
+                    &mic,
+                    || cancel.load(Ordering::Acquire),
+                    |_| {
+                        set_status(&status, &sink, |s| {
+                            if !cancel.load(Ordering::Acquire) {
+                                s.state = CaptureState::Capturing
+                            }
+                        });
+                    },
+                    |packet| {
+                        for pair in packet.data.as_chunks::<2>().0 {
+                            peak = peak.max(
+                                i16::from_le_bytes([pair[0], pair[1]]).unsigned_abs() as f32
+                                    / 32768.,
+                            );
+                        }
+                        if last.elapsed() >= Duration::from_millis(80) {
+                            let mut m = metrics.write().unwrap_or_else(|e| e.into_inner());
+                            m.peak_level = peak;
+                            m.updated_at_ms = now_ms();
+                            let snapshot = m.clone();
+                            drop(m);
+                            sink.capture_metrics(&snapshot);
+                            last = Instant::now();
+                            peak = 0.;
+                        }
+                    },
+                    Some(Duration::from_secs(5)),
+                );
+                set_status(&status, &sink, |s| {
+                    s.finished_at_ms = Some(now_ms());
+                    s.state = if result.is_err() {
+                        CaptureState::Error
+                    } else {
+                        CaptureState::Idle
+                    };
+                    s.last_error = result.err();
+                });
+            })
+            .map_err(|e| AppError::io("Cannot start microphone test", e))?;
+        *guard = Some(ActiveSession { stop, supervisor });
+        *self.metrics.write().unwrap_or_else(|e| e.into_inner()) =
+            CaptureMetrics::empty(VadStatus::empty(&VadConfig::default()));
+        set_status(&self.status, &self.sink, |s| *s = initial);
+        let snapshot = self.snapshot();
+        let _ = tx.send(());
+        Ok(snapshot)
     }
 
     pub fn stop(&self) -> bool {
@@ -366,7 +472,16 @@ enum RecoveryAction {
     TargetExited,
 }
 
+struct CancelOnExit(Arc<AtomicBool>);
+impl Drop for CancelOnExit {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 fn run_supervisor(ctx: SupervisorContext) {
+    // A detached endpoint worker must also stop if the supervisor unwinds.
+    let _cancel_on_exit = CancelOnExit(ctx.stop.clone());
     let SupervisorContext {
         paths,
         asr,
@@ -436,7 +551,7 @@ fn run_supervisor(ctx: SupervisorContext) {
     let mut ring_base = RingStats::default();
     let mut recovery = CaptureRecoveryDiagnostics {
         max_attempts: MAX_RECOVERY_ATTEMPTS,
-        selected_process_identity: Some(config.source.application_id.clone()),
+        selected_process_identity: config.source.app().map(|a| a.application_id.clone()),
         session_id: Some(config.session_id.clone()),
         asr_state: Some("streaming".to_string()),
         ..Default::default()
@@ -548,21 +663,20 @@ fn run_supervisor(ctx: SupervisorContext) {
         };
 
         #[cfg(target_os = "windows")]
-        let capture =
-            match windows::spawn_process_loopback_capture(attempt_source.clone(), producer) {
-                Ok(handle) => handle,
-                Err(error) => {
-                    let _ = processing_thread.join();
-                    fatal_error = Some(CaptureErrorInfo::new(
-                        error.code,
-                        error.message,
-                        Some("Restart capture."),
-                        false,
-                    ));
-                    final_state = CaptureState::Error;
-                    break 'capture_session;
-                }
-            };
+        let capture = match windows::spawn_capture(attempt_source.clone(), producer, stop.clone()) {
+            Ok(handle) => handle,
+            Err(error) => {
+                let _ = processing_thread.join();
+                fatal_error = Some(CaptureErrorInfo::new(
+                    error.code,
+                    error.message,
+                    Some("Restart capture."),
+                    false,
+                ));
+                final_state = CaptureState::Error;
+                break 'capture_session;
+            }
+        };
         #[cfg(not(target_os = "windows"))]
         {
             drop(producer);
@@ -716,7 +830,8 @@ fn run_supervisor(ctx: SupervisorContext) {
                     recovery.notification_timestamp_ms = notification.notification_at_ms;
                     recovery.last_notification = Some(notification.last_kind.clone());
                     recovery.notification_mode = Some(notification.notification_mode.clone());
-                    recovery.selected_process_identity = Some(config.source.application_id.clone());
+                    recovery.selected_process_identity =
+                        config.source.app().map(|a| a.application_id.clone());
                     recovery.session_id = Some(config.session_id.clone());
                     if recovery.audio_format_before.is_none() {
                         recovery.audio_format_before = last_attempt_format;
@@ -863,8 +978,13 @@ fn run_supervisor(ctx: SupervisorContext) {
                     false,
                 )
             });
+            let Some(application) = config.source.app() else {
+                fatal_error = Some(error);
+                final_state = CaptureState::Error;
+                break 'capture_session;
+            };
             if error.code == "target_process_exited"
-                || !windows::process_matches_source(&config.source)
+                || !windows::process_matches_source(application)
             {
                 fatal_error = Some(if error.code == "target_process_exited" {
                     error
@@ -1026,7 +1146,7 @@ fn target_exited_error(config: &LiveSessionConfig) -> CaptureErrorInfo {
         "target_process_exited",
         format!(
             "The selected application {} (PID {}) exited or was replaced by another process, so capture stopped. Voxen did not switch to another source.",
-            config.source.display_name, config.source.process_id
+            config.source.name(), config.source.app().map(|a|a.process_id).unwrap_or_default()
         ),
         Some("Start the application again, refresh the source list, and confirm the source."),
         false,
@@ -1045,7 +1165,9 @@ fn reconnect_failed_error(
         "reconnect_failed",
         format!(
             "Voxen could not restore audio capture for {} after {} automatic attempts: {}",
-            config.source.display_name, recovery.attempt_count, detail
+            config.source.name(),
+            recovery.attempt_count,
+            detail
         ),
         Some("Keep the application running, then start transcription again to retry manually."),
         false,
@@ -1075,14 +1197,17 @@ fn recovery_next(
     config: &LiveSessionConfig,
     recovery: &mut CaptureRecoveryDiagnostics,
     capture_lost_at_ms: &mut Option<u64>,
-    attempt_source: &mut ApplicationSource,
+    attempt_source: &mut LiveSource,
     pending_delay_ms: &mut u64,
     error: CaptureErrorInfo,
 ) -> RecoveryAction {
     if recovery.attempt_count >= MAX_RECOVERY_ATTEMPTS {
         return RecoveryAction::Exhausted;
     }
-    if !windows::process_matches_source(&config.source) {
+    let Some(application) = config.source.app() else {
+        return RecoveryAction::Exhausted;
+    };
+    if !windows::process_matches_source(application) {
         return RecoveryAction::TargetExited;
     }
     recovery.attempt_count += 1;
@@ -1105,9 +1230,9 @@ fn recovery_next(
         if let Some(found) = list
             .sources
             .into_iter()
-            .find(|source| source.application_id == config.source.application_id)
+            .find(|source| source.application_id == application.application_id)
         {
-            *attempt_source = found;
+            *attempt_source = LiveSource::Application(found);
         }
     }
     RecoveryAction::Retry
@@ -1685,7 +1810,7 @@ mod tests {
             .start(LiveSessionConfig {
                 session_id: session_id.clone(),
                 stream_id: stream_id.clone(),
-                source: source.clone(),
+                source: LiveSource::Application(source.clone()),
                 model: spec,
                 recognition_language: "en".to_string(),
                 backend: BackendPreference::Auto,
@@ -1914,7 +2039,7 @@ mod tests {
             self.manager.start(LiveSessionConfig {
                 session_id: session_id.to_string(),
                 stream_id: format!("{session_id}-stream"),
-                source,
+                source: LiveSource::Application(source),
                 model: self.spec.clone(),
                 recognition_language: "en".to_string(),
                 backend: BackendPreference::Auto,
@@ -1925,6 +2050,126 @@ mod tests {
                 },
             })
         }
+    }
+
+    #[test]
+    #[ignore = "Opt-in Beta acoustic test. Opens the specified input and plays local speech."]
+    fn beta_microphone_acoustic_round_trip() {
+        let input = std::env::var("VOXEN_TEST_INPUT_ID").expect("explicit input endpoint ID");
+        let output = std::env::var("VOXEN_TEST_SPEAKER").expect("explicit speaker name");
+        assert!(!output.trim().is_empty());
+        let edition = std::env::var("VOXEN_TEST_EDITION").unwrap();
+        let identity = crate::edition::Edition::parse(&edition).unwrap();
+        crate::edition::initialize(&edition, Some(identity.name)).unwrap();
+        crate::edition::require_microphone().unwrap();
+        let device = windows::mic::list()
+            .unwrap()
+            .into_iter()
+            .find(|d| d.id.eq_ignore_ascii_case(&input) && d.available)
+            .expect("selected microphone unavailable");
+        let play = || {
+            let mut player=PlayerGuard(Command::new("powershell.exe").creation_flags(CREATE_NO_WINDOW)
+                .args(["-NoProfile","-NonInteractive","-Command",r#"
+                    $ErrorActionPreference='Stop'
+                    $v=New-Object -ComObject SAPI.SpVoice
+                    $out=@($v.GetAudioOutputs()|Where-Object {$_.GetDescription() -eq $env:VOXEN_TEST_SPEAKER})
+                    $english=@($v.GetVoices()|Where-Object {$_.GetAttribute('Language') -eq '409'})
+                    if ($out.Count -ne 1 -or !$english.Count) {throw 'Speaker or voice missing'}
+                    $v.AudioOutput=$out[0]
+                    if ($v.AudioOutput.GetDescription() -ne $env:VOXEN_TEST_SPEAKER) {throw 'Wrong output'}
+                    $v.Voice=$english[0]
+                    $v.Volume=if ($env:VOXEN_TEST_VOLUME) { [Math]::Min(60,[Math]::Max(1,[int]$env:VOXEN_TEST_VOLUME)) } else { 35 }
+                    [void]$v.Speak('The weather is sunny today. The sky is blue.')
+                "#]).stdout(Stdio::null()).spawn().unwrap());
+            let end = Instant::now() + Duration::from_secs(7);
+            while Instant::now() < end {
+                if let Some(status) = player.0.try_wait().unwrap() {
+                    assert!(status.success());
+                    return;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            panic!("Speech playback timeout");
+        };
+        let mut h = LiveHarness::new();
+        h.spec.path = std::path::PathBuf::from(std::env::var_os("VOXEN_MODELS_DIR").unwrap())
+            .join(&h.spec.filename);
+        assert!(h.spec.path.is_file());
+        h.manager.test_microphone(device.clone()).unwrap();
+        let until = Instant::now() + Duration::from_secs(3);
+        while h.manager.status().state == CaptureState::Starting && Instant::now() < until {
+            thread::sleep(Duration::from_millis(30));
+        }
+        assert_eq!(
+            h.manager.status().state,
+            CaptureState::Capturing,
+            "{:?}",
+            h.manager.status().last_error
+        );
+        assert!(h.manager.test_microphone(device.clone()).is_err());
+        play();
+        h.manager.stop();
+        assert!(h.manager.wait_until_idle(Duration::from_secs(4)));
+        assert!(h.sink.transcripts.lock().unwrap().is_empty());
+        let peak = h
+            .sink
+            .capture_metrics
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|m| m.peak_level)
+            .fold(0.0f32, f32::max);
+        println!("Test peak={peak:.4}; input released");
+        assert!(peak > 0.);
+        let snapshot = h
+            .manager
+            .start(LiveSessionConfig {
+                session_id: "microphone-test".into(),
+                stream_id: "mic-stream".into(),
+                source: LiveSource::Microphone(device),
+                model: h.spec.clone(),
+                recognition_language: "en".into(),
+                backend: BackendPreference::Auto,
+                device_index: 0,
+                vad: VadConfig::default(),
+            })
+            .unwrap();
+        assert!(snapshot.status.application.is_none());
+        assert_eq!(snapshot.status.scope, "microphone");
+        play();
+        let until = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < until
+            && !h
+                .sink
+                .transcripts
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e.is_final)
+        {
+            thread::sleep(Duration::from_millis(100));
+        }
+        h.manager.stop();
+        assert!(h.manager.wait_until_idle(Duration::from_secs(12)));
+        let status = h.manager.status();
+        assert_eq!(status.state, CaptureState::Idle, "{:?}", status.last_error);
+        let events = h.sink.transcripts.lock().unwrap();
+        let finals = events.iter().filter(|e| e.is_final).count();
+        let words = events
+            .iter()
+            .filter(|e| e.is_final)
+            .map(|e| e.text.to_lowercase())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let hits = ["weather", "sunny", "today", "sky", "blue"]
+            .iter()
+            .filter(|w| words.contains(**w))
+            .count();
+        println!(
+            "Partial={}, final={finals}, reference words={hits}/5, input released",
+            events.len() - finals
+        );
+        assert!(hits >= 2);
     }
 
     fn repo_file(relative: &str) -> std::path::PathBuf {
@@ -2319,6 +2564,7 @@ mod tests {
                 title: "PowerShell — persistence test".to_string(),
                 source_application: Some(source.display_name.clone()),
                 source_process_id: Some(source.process_id as i64),
+                source_microphone: None,
                 source_executable: source.executable_path.clone(),
                 model_id: Some(harness.spec.model_id.clone()),
                 recognition_language: Some("en".to_string()),
@@ -2497,6 +2743,7 @@ mod tests {
                 title: "PowerShell — failure test".to_string(),
                 source_application: Some(source.display_name.clone()),
                 source_process_id: Some(source.process_id as i64),
+                source_microphone: None,
                 source_executable: source.executable_path.clone(),
                 model_id: Some(harness.spec.model_id.clone()),
                 recognition_language: Some("en".to_string()),

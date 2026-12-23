@@ -1,3 +1,4 @@
+import { useMicrophone } from "../../hooks/useMicrophone";
 import { InputMeter } from "../../components/LiveControls";
 import { isActive, orderRecent, recentRank, remember } from "../../services/liveControls";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -128,6 +129,7 @@ export function LivePage() {
     // No-op: capture errors drive the notice; clearing happens via Dismiss.
   }, [capture.error]);
 
+  const mic = useMicrophone(store.appInfo?.version, capture.status, !!capture.busyAction);
   if (!settings || !models || !selectedModel) return null;
 
   const status = engine.status;
@@ -162,7 +164,7 @@ export function LivePage() {
   const savedSourceName = confirmedId
     ? friendlyApplicationName(settings.audio.applicationName ?? "")
     : "";
-  const sourceLabel = activeSource
+  const sourceLabel = mic.enabled ? (captureRunning ? captureStatus?.microphone?.name : undefined) ?? t("mic.label") : activeSource
     ? friendlyApplicationName(activeSource)
     : savedSourceName;
   const selectedDisplaySource =
@@ -298,14 +300,16 @@ export function LivePage() {
   };
   if (captureRunning) {
     primary = {
-      label: t("live.simple.stopListening"),
-      disabled: captureState === "stopping" || capture.busyAction !== null,
+      label: t(mic.test ? "mic.cancel" : "live.simple.stopListening"),
+      disabled: captureState === "stopping" || capture.busyAction === "stop" || (!mic.enabled && capture.busyAction !== null),
       loading: capture.busyAction === "stop",
       run: async () => {
         await capture.stopLive();
       },
     };
-  } else if (!selectedValid) {
+  } else if (mic.enabled && !mic.ready) {
+    primary = { label: t("mic.start"), disabled: true, loading: false, run: () => {} };
+  } else if (!mic.enabled && !selectedValid) {
     primary = {
       label: t("live.simple.selectSourceFirst"),
       disabled: capture.busyAction !== null,
@@ -330,11 +334,11 @@ export function LivePage() {
     primary = { label: t("live.simple.modelLoading"), disabled: true, loading: false, run: () => {} };
   } else {
     primary = {
-      label: t("live.simple.startListening"),
+      label: t(mic.enabled ? "mic.start" : "live.simple.startListening"),
       disabled: capture.busyAction !== null || capture.busyAction === "start",
       loading: capture.busyAction === "start",
       run: async () => {
-        await capture.startLive();
+        if (!mic.enabled || mic.id) await capture.startLive(mic.id);
       },
     };
   }
@@ -364,6 +368,8 @@ export function LivePage() {
     <div className="live-page live-page--simple">
       <section className="card live-workflow">
         <div className="live-workflow__source" ref={sourcePickerRef}>
+          {mic.controls}
+          {mic.enabled ? (captureRunning && <InputMeter metrics={captureMetrics} />) : <>
           <div className="live-picker-heading">
             <span className="field__label">{t("live.simple.sourceLabel")}</span>
             {captureRunning && (
@@ -512,6 +518,7 @@ export function LivePage() {
               </div>
             </div>
           </div>
+          </>}
         </div>
 
         <div className="live-workflow__actions">

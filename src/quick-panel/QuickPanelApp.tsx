@@ -1,3 +1,6 @@
+import { useMicrophone } from "../hooks/useMicrophone";
+import { startMicrophone } from "../services/tauri";
+import { localizeBackendError } from "../i18n/errors";
 import { InputMeter } from "../components/LiveControls";
 import { acceptStatus, isActive, orderRecent, recentRank, remember } from "../services/liveControls";
 import type { CaptureMetrics } from "../services/tauri";
@@ -46,11 +49,13 @@ import {
 const RECONNECTING_STATES = ["device_changed", "reconnecting", "resuming"];
 
 export function QuickPanelApp({ lite }: { lite?: {
+  version?: string;
   models: ModelsResponse | null;
   openModels: () => void;
   render: (props: {
     settings: AppSettings;
     controls: React.ReactNode;
+    actions: React.ReactNode;
     active: boolean;
     busy: boolean;
     save: (patch: Partial<AppSettings>) => Promise<boolean>;
@@ -154,6 +159,7 @@ export function QuickPanelApp({ lite }: { lite?: {
   }, [refreshSources, isLite]);
 
   const captureState = capture?.state ?? "idle";
+  const mic = useMicrophone(lite?.version, capture, !!busy);
   const captureActive = isActive(captureState);
   const reconnecting = RECONNECTING_STATES.includes(captureState);
   const captureErrorState = ["error", "reconnect_failed", "target_process_exited"].includes(
@@ -259,12 +265,12 @@ export function QuickPanelApp({ lite }: { lite?: {
   }, [settings, captureActive, busy, selectableSources]);
 
   async function handleStart() {
-    if (!settings?.audio.applicationId || busy) return;
+    if (!settings || busy || (mic.enabled ? !mic.id : !settings.audio.applicationId)) return;
     setBusy("start");
     setError(null);
     setNotice(null);
     try {
-      const snapshot = await startCapture(settings.audio.applicationId);
+      const snapshot = mic.id ? await startMicrophone(mic.id, false) : await startCapture(settings.audio.applicationId!);
       setCapture(prev => acceptStatus(prev, snapshot.status) ? snapshot.status : prev);
       if (lite && !overlay?.visible) {
         try {
@@ -274,7 +280,8 @@ export function QuickPanelApp({ lite }: { lite?: {
         }
       }
     } catch (cause) {
-      setError(toAppError(cause).message);
+      const err = toAppError(cause);
+      setError(mic.enabled ? localizeBackendError(err.code, err.message) : err.message);
     } finally {
       setBusy(null);
     }
@@ -352,8 +359,10 @@ export function QuickPanelApp({ lite }: { lite?: {
   };
   let primary: PrimaryAction;
   if (captureActive) {
-    primary = { label: t("quickPanel.v2.stop"), disabled: captureState === "stopping" || busy !== null, run: handleStop };
-  } else if (!confirmedValid) {
+    primary = { label: t("quickPanel.v2.stop"), disabled: captureState === "stopping" || (busy !== null && !(mic.enabled && busy === "start")), run: handleStop };
+  } else if (mic.enabled && !mic.ready) {
+    primary = { label: t("mic.start"), disabled: true, run: () => {} };
+  } else if (!mic.enabled && !confirmedValid) {
     primary = {
       label: t("quickPanel.v2.selectSourceAction"),
       disabled: busy !== null,
@@ -405,14 +414,13 @@ export function QuickPanelApp({ lite }: { lite?: {
         }
       },
       controls: <>
-        <header><strong>Voxen Lite</strong><span>{statusLabel}</span></header>
+        <header><strong>{lite.version?.includes("-beta.") ? "Voxen Lite Beta" : "Voxen Lite"}</strong><span>{statusLabel}</span></header>
         {captureActive && <InputMeter metrics={metrics?.sessionId === capture?.sessionId ? metrics : null} />}
-        <div className="lite-line">
-          <label htmlFor="lite-source">{t("quickPanel.v2.selectSource")}</label>
-          <button disabled={captureActive || !!busy} onClick={() => void refreshSources()}>{t("live.simple.refresh")}</button>
-        </div>
+        {mic.controls}
+        {!mic.enabled && <>
         {sourceFailed && <small role="alert">{t("lite.failed")}</small>}
-          <select id="lite-source" ref={sourceSelectRef} value={selectValue} disabled={captureActive || !!busy}
+        <div className="lite-line lite-source-row">
+          <select id="lite-source" aria-label={t("quickPanel.v2.selectSource")} ref={sourceSelectRef} value={selectValue} disabled={captureActive || !!busy}
             onFocus={() => void refreshSources()}
             onChange={e => void handleSelectSource(e.target.value)}>
             <option value="">{t("quickPanel.v2.selectSource")}</option>
@@ -420,19 +428,24 @@ export function QuickPanelApp({ lite }: { lite?: {
               {friendlyApplicationName(s)}{recentRank(s) < 5 && " · " + t("lite.recent")}
             </option>)}
           </select>
+          <button disabled={captureActive || !!busy} onClick={() => void refreshSources()}>{t("live.simple.refresh")}</button>
+        </div>
+        </>}
         <select aria-label={t("lite.language")}
           value={settings.recognitionLanguage} disabled={captureActive || !!busy}
           onChange={e => void handleRecognitionLanguageChange(e.target.value)}>
           {RECOGNITION_LANGUAGE_CODES.map(code =>
             <option key={code} value={code}>{t("recognitionLanguage." + code)}</option>)}
         </select>
-        {sourceUnavailable && <small>{settings.audio.applicationName} · {t("quickPanel.v2.unavailable")}</small>}
+        {!mic.enabled && sourceUnavailable && <small>{settings.audio.applicationName} · {t("quickPanel.v2.unavailable")}</small>}
         {modelInfo && !licenseOk && <small>{t("models.acceptLicense")} · {modelInfo.name}</small>}
         {(error || notice || captureErrorState || asrError) && <small role="alert">
-          {error || notice || capture?.lastError?.message || asr?.lastError?.message}
+          {error || notice || (capture?.lastError && localizeBackendError(capture.lastError.code, capture.lastError.message)) || asr?.lastError?.message}
         </small>}
-        <button className="lite-start" data-active={captureActive} disabled={primary.disabled || !!busy}
-          onClick={() => void primary.run()}>{primary.label}</button>
+      </>,
+      actions: <>
+        <button className="lite-start" data-active={captureActive} disabled={primary.disabled || (!!busy && !captureActive)}
+          onClick={() => void primary.run()}>{mic.test && captureActive ? t("mic.cancel") : primary.label}</button>
         <button className="lite-overlay" disabled={!overlay || !!busy}
           onClick={() => void handleToggleOverlay()}>
           {t(overlay?.visible ? "quickPanel.v2.hideSubtitles" : "quickPanel.v2.showSubtitles")}

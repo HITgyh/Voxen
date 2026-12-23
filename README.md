@@ -328,9 +328,15 @@ Download Voxen **only** from the official repository Releases page:
    Transcript and floating subtitles. History exports have their own language selection. Translation never blocks or delays
    speech recognition.
 
+## Microphone input in Beta
+
+Standard Beta and Lite Beta start in application audio mode. In the main window select **Microphone · Beta**, check the input device, then confirm access. **Test level** runs for up to five seconds without transcription. Start transcription separately. Stop before changing devices. If an input disappears, reconnect it, refresh and select it again. The tray icon shows microphone activity. Closing to the tray can leave a session running, so use **Stop** to release the input.
+
+Stable builds only support application audio. See [installation](docs/INSTALLATION_GUIDE.md) and [privacy](docs/PRIVACY_AND_DATA_POLICY.md).
+
 ## Audio capture explanation
 
-Voxen captures audio only from the selected application process tree through Windows WASAPI
+In application mode Voxen captures audio only from the selected application process tree through Windows WASAPI
 Process Loopback (`ActivateAudioInterfaceAsync` + `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`
 + `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE`). It requests 48 kHz stereo PCM16 via
 `AUTOCONVERTPCM`, reports the endpoint mix format for diagnostics, and never uses microphone,
@@ -438,7 +444,7 @@ CUDA, real-time paced (English → Nemotron EN 0.6B; the other seven → Nemotro
   recognition-language metadata, word timings). Existing 13 ignored English/audio hardware tests
   remain; per-language live WASAPI capture, full FLEURS, <8 GB VRAM and low-spec hardware are
   **NOT TESTED**.
-- **No microphone / system-wide capture / fallback** — only selected application process tree.
+- **Stable builds** capture the selected application process tree. Beta also supports an explicitly selected input. No automatic fallback or mixing.
 - **No audio disk spooling** — bounded in-memory ring buffer; overflow is reported.
 - **Parakeet inference not implemented** — registered/downloadable only.
 - **No native vocabulary biasing** — conservative final-text post-processing only.

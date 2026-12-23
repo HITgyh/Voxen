@@ -109,7 +109,10 @@ impl TrayView {
         } else {
             base
         };
-        text.chars().take(120).collect()
+        text.replacen("Voxen", crate::edition::current().name, 1)
+            .chars()
+            .take(120)
+            .collect()
     }
 }
 
@@ -159,7 +162,14 @@ fn read_tray_view(app: &AppHandle) -> TrayView {
                 .status
                 .application
                 .as_ref()
-                .map(|source| source.display_name.clone());
+                .map(|source| source.display_name.clone())
+                .or_else(|| {
+                    snapshot
+                        .status
+                        .microphone
+                        .as_ref()
+                        .map(|m| format!("🎙 {}", m.name))
+                });
             let locale = Locale::from_setting(&state.settings_snapshot().language);
             (state_name, source, locale)
         }
@@ -274,7 +284,7 @@ impl TrayManager {
             ],
         )
         .map_err(|error| AppError::internal(format!("Tray menu error: {error}")))?;
-        if app.config().identifier == "com.voxen.lite" {
+        if crate::edition::current().lite {
             menu.remove(&quick_panel)
                 .map_err(|error| AppError::internal(format!("Tray menu error: {error}")))?;
         }

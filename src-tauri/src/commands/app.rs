@@ -35,7 +35,7 @@ pub struct BackendStatus {
 pub fn get_app_info(state: State<'_, AppState>) -> AppInfo {
     let paths = &state.paths;
     AppInfo {
-        name: "Voxen".to_string(),
+        name: crate::edition::current().name.to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         tagline: "Listen locally. Transcribe instantly.".to_string(),
         phase: "Phase 6 — Product Experience & Workflow".to_string(),

@@ -1,3 +1,19 @@
+; Guard custom /D paths as well as interactive installs.
+!macro VoxenCheckOther binary
+  !if "${MAINBINARYNAME}" != "${binary}"
+    IfFileExists "$INSTDIR\${binary}.exe" 0 +3
+    MessageBox MB_ICONSTOP|MB_OK "Another Voxen edition is installed here. Choose a separate directory." /SD IDOK
+    Abort
+  !endif
+!macroend
+
+!macro NSIS_HOOK_PREINSTALL
+  !insertmacro VoxenCheckOther "voxen"
+  !insertmacro VoxenCheckOther "voxen-lite"
+  !insertmacro VoxenCheckOther "voxen-beta"
+  !insertmacro VoxenCheckOther "voxen-lite-beta"
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   IfSilent voxen_done
   StrCmp $PassiveMode "1" voxen_done
@@ -17,6 +33,14 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ${If} $UpdateMode <> 1
+    Push $0
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+    ${If} $0 == '"$INSTDIR\${MAINBINARYNAME}.exe"'
+      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+    ${EndIf}
+    Pop $0
+  ${EndIf}
   Delete "$INSTDIR\translation\libiomp5md.dll"
   Delete "$INSTDIR\translation\IntelOpenMP-License.txt"
 !macroend

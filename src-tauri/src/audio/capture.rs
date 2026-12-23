@@ -170,6 +170,7 @@ pub struct CaptureStatus {
     pub session_id: Option<String>,
     pub stream_id: Option<String>,
     pub application: Option<ApplicationSource>,
+    pub microphone: Option<Microphone>,
     pub scope: String,
     pub backend: String,
     pub capture_format: AudioFormat,
@@ -190,6 +191,7 @@ impl CaptureStatus {
             session_id: None,
             stream_id: None,
             application: None,
+            microphone: None,
             scope: CAPTURE_SCOPE.to_string(),
             backend: CAPTURE_BACKEND.to_string(),
             capture_format: capture_format(),
@@ -563,5 +565,34 @@ mod tests {
         assert_eq!(value["droppedFrames"], 0);
         assert!(value.get("captureToProcessMsAvg").is_some());
         assert!(value.get("vad").is_some());
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[derive(PartialEq)]
+pub struct Microphone {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+    pub available: bool,
+}
+#[derive(Debug, Clone)]
+pub enum LiveSource {
+    Application(ApplicationSource),
+    Microphone(Microphone),
+}
+impl LiveSource {
+    pub fn app(&self) -> Option<&ApplicationSource> {
+        match self {
+            Self::Application(a) => Some(a),
+            _ => None,
+        }
+    }
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Application(a) => &a.display_name,
+            Self::Microphone(m) => &m.name,
+        }
     }
 }

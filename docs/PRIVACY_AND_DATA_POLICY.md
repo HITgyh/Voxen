@@ -10,14 +10,14 @@ application processes and stores, and what network operations exist.
 - Transcripts, settings, vocabulary, and downloaded models are stored locally on the user's PC.
 - The only runtime network operations are user-initiated model downloads (and the optional
   WebView2 runtime bootstrap during installer setup if WebView2 is missing).
-- Interface language does not affect speech recognition: recognized English text is stored and
-  displayed as recognized and is never translated.
+- Interface language is independent of speech recognition. Optional local Chinese translation is off by default.
 
 ## Audio handling
 
-- Voxen captures audio only from the Windows application selected by the user and its child
-  processes via WASAPI process-tree loopback. It does not capture the microphone, all system audio,
-  or other applications, and it does not fall back to another source.
+- Application mode uses WASAPI process-tree loopback for one application and its children. This is the only source on stable builds and the default in Beta. There is no microphone fallback.
+- Standard Beta and Lite Beta can enumerate Windows capture endpoints after Microphone is selected. No audio starts until you confirm the device and start a test or transcription. A selected input can pick up nearby voices. Obtain permission before transcribing others.
+- The level test displays peak levels for up to five seconds. It creates no transcript or recording. Live microphone sessions use one device at a time. A changed default does not redirect the session. Stop explicitly before closing to the tray if you do not want background capture.
+- Standard Beta stores the microphone display name with local session history and can include it in exported metadata. Review files before sharing. Lite uses an in-memory database. The endpoint ID and microphone consent are not saved as startup preferences.
 - Captured audio passes through an in-memory bounded ring buffer (30 s capacity), is resampled to
   16 kHz mono float32, segmented by Silero VAD, and streamed to the local NeMo-Speech.cpp ASR
   engine. Audio is not written to disk by the live capture path.

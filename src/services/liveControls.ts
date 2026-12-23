@@ -35,9 +35,10 @@ export function orderRecent(sources: ApplicationSource[]) {
 }
 
 export function acceptStatus(previous: CaptureStatus | null, next: CaptureStatus) {
-  if (!previous?.sessionId) return true;
-  if (!next.sessionId) return false;
-  if (previous.sessionId !== next.sessionId) {
+  if (!previous || !(previous.sessionId ?? previous.streamId)) return true;
+  const incoming = next.sessionId ?? next.streamId;
+  if (!incoming) return false;
+  if ((previous.sessionId ?? previous.streamId) !== incoming) {
     return (next.startedAtMs ?? 0) > (previous.startedAtMs ?? 0) ||
       (next.startedAtMs === previous.startedAtMs && next.finishedAtMs == null);
   }

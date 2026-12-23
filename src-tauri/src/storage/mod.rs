@@ -260,6 +260,7 @@ pub struct SessionSummary {
     pub tags: Vec<String>,
     pub source_application: Option<String>,
     pub source_process_id: Option<i64>,
+    pub source_microphone: Option<String>,
     pub source_executable: Option<String>,
     pub started_at: i64,
     pub ended_at: Option<i64>,
@@ -381,6 +382,7 @@ pub struct NewSessionRecord {
     pub title: String,
     pub source_application: Option<String>,
     pub source_process_id: Option<i64>,
+    pub source_microphone: Option<String>,
     pub source_executable: Option<String>,
     pub model_id: Option<String>,
     pub recognition_language: Option<String>,
@@ -594,6 +596,7 @@ impl Database {
             sessions.push(row?);
         }
         for session in &mut sessions {
+            self.attach_microphone(session)?;
             session.tags = tags_for_session(&self.conn, &session.id)?;
         }
 
@@ -639,6 +642,7 @@ impl Database {
             .query_row(&sql, [id], map_session_summary)
             .optional()?;
         if let Some(session) = summary.as_mut() {
+            self.attach_microphone(session)?;
             session.tags = tags_for_session(&self.conn, id)?;
         }
         Ok(summary)
@@ -745,6 +749,22 @@ impl Database {
         Ok(SessionDetail { session, segments })
     }
 
+    fn attach_microphone(&self, session: &mut SessionSummary) -> Result<(), AppError> {
+        if session.source_application.is_none()
+            && self.conn.table_exists(None, "microphone_sources")?
+        {
+            session.source_microphone = self
+                .conn
+                .query_row(
+                    "SELECT device FROM microphone_sources WHERE session_id=?1",
+                    [&session.id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+        }
+        Ok(())
+    }
+
     pub fn create_session(&self, record: &NewSessionRecord) -> Result<SessionSummary, AppError> {
         let existing: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM sessions WHERE id = ?1",
@@ -763,7 +783,8 @@ impl Database {
         } else {
             now
         };
-        self.conn.execute(
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
             "INSERT INTO sessions (
                 id, title, source_application, source_process_id, source_executable,
                 started_at, ended_at, duration_ms, model_id, recognition_language,
@@ -782,6 +803,14 @@ impl Database {
                 created_at,
             ],
         )?;
+        if let Some(device) = &record.source_microphone {
+            tx.execute_batch("CREATE TABLE IF NOT EXISTS microphone_sources(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, device TEXT NOT NULL)")?;
+            tx.execute(
+                "INSERT INTO microphone_sources(session_id, device) VALUES (?1,?2)",
+                params![record.id, device],
+            )?;
+        }
+        tx.commit()?;
         self.get_session_summary(&record.id)?
             .ok_or_else(|| AppError::internal("Session was inserted but could not be read back."))
     }
@@ -1591,6 +1620,7 @@ fn map_session_summary(row: &Row<'_>) -> rusqlite::Result<SessionSummary> {
         tags: Vec::new(),
         source_application: row.get(2)?,
         source_process_id: row.get(3)?,
+        source_microphone: None,
         source_executable: row.get(4)?,
         started_at: row.get(5)?,
         ended_at: row.get(6)?,
@@ -1864,12 +1894,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn microphone_history_has_no_fake_process_and_survives_reopen() {
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("mic.db");
+        let db = Database::open(&path).unwrap();
+        let mut record = new_session_record("mic", "spoken", 100);
+        record.source_application = None;
+        record.source_executable = None;
+        record.source_process_id = None;
+        record.source_microphone = Some("USB input".into());
+        db.create_session(&record).unwrap();
+        drop(db);
+        let db = Database::open(&path).unwrap();
+        let s = db.get_session_summary("mic").unwrap().unwrap();
+        assert_eq!(s.source_microphone.as_deref(), Some("USB input"));
+        assert!(
+            s.source_process_id.is_none()
+                && s.source_application.is_none()
+                && s.source_executable.is_none()
+        );
+    }
+
     fn new_session_record(id: &str, title: &str, started_at: i64) -> NewSessionRecord {
         NewSessionRecord {
             id: id.to_string(),
             title: title.to_string(),
             source_application: Some("chrome".to_string()),
             source_process_id: Some(4242),
+            source_microphone: None,
             source_executable: Some("C:\\Program Files\\Chrome\\chrome.exe".to_string()),
             model_id: Some("nemotron-streaming-en-0.6b-q8_0".to_string()),
             recognition_language: Some("en".to_string()),

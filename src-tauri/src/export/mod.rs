@@ -205,6 +205,9 @@ pub fn render_txt_with_translation(detail: &SessionDetail, options: &ExportOptio
         if !session.tags.is_empty() {
             out.push_str(&format!("Tags: {}\n", session.tags.join(", ")));
         }
+        if let Some(device) = &session.source_microphone {
+            out.push_str(&format!("Microphone: {device}\n"));
+        }
         if let Some(source) = session.source_application.as_deref() {
             out.push_str(&format!("Source application: {source}\n"));
         }
@@ -408,6 +411,7 @@ pub fn render_json_with_translation(
             "description": session.description,
             "tags": session.tags,
             "sourceApplication": session.source_application,
+            "sourceMicrophone":session.source_microphone,
             "sourceProcessId": session.source_process_id,
             "sourceExecutable": session.source_executable,
             "modelId": session.model_id,
@@ -518,6 +522,7 @@ mod tests {
                 tags: vec!["lecture".to_string(), "ai".to_string()],
                 source_application: Some("chrome".to_string()),
                 source_process_id: Some(4242),
+                source_microphone: None,
                 source_executable: Some("C:\\Program Files\\Chrome\\chrome.exe".to_string()),
                 started_at: 1_700_000_000_000,
                 ended_at: Some(1_700_000_012_500),

@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Manager, State};
 
 use crate::audio::capture::{CaptureSnapshot, CaptureSourcesResponse};
+use crate::audio::capture::{LiveSource, Microphone};
 use crate::audio::live::LiveSessionConfig;
 use crate::commands::asr::selected_model_spec;
 use crate::error::AppError;
@@ -51,11 +52,6 @@ pub(crate) fn start_capture_blocking(
             "Select an application source before starting capture.",
         ));
     }
-    let spec = selected_model_spec(state, None)?;
-    let capture = state.capture.clone();
-    let asr = state.asr.clone();
-    let sessions = state.sessions.clone();
-
     let sources = list_capture_sources()?;
     let source = sources
         .sources
@@ -76,6 +72,20 @@ pub(crate) fn start_capture_blocking(
                 .unwrap_or_else(|| "The selected application cannot be captured.".to_string()),
         ));
     }
+    start_input(state, LiveSource::Application(source))
+}
+
+fn start_input(state: &AppState, source: LiveSource) -> Result<CaptureSnapshot, AppError> {
+    let _starting = state
+        .capture
+        .start_guard
+        .try_lock()
+        .map_err(|_| AppError::new("capture_busy", "A capture is already starting."))?;
+    let settings = state.settings_snapshot();
+    let spec = selected_model_spec(state, None)?;
+    let capture = &state.capture;
+    let asr = &state.asr;
+    let sessions = &state.sessions;
     if capture.is_active() {
         return Err(AppError::new(
             "capture_busy",
@@ -84,13 +94,23 @@ pub(crate) fn start_capture_blocking(
     }
     let session_id = uuid::Uuid::new_v4().to_string();
     let stream_id = uuid::Uuid::new_v4().to_string();
-    let title = format!("{} — {}", source.display_name, local_datetime_label());
+    let device = match &source {
+        LiveSource::Microphone(m) => Some(m.name.clone()),
+        _ => None,
+    };
+    let title = format!(
+        "{}{} — {}",
+        if device.is_some() { "🎙 " } else { "" },
+        source.name(),
+        local_datetime_label()
+    );
     let record = NewSessionRecord {
         id: session_id.clone(),
         title,
-        source_application: Some(source.display_name.clone()),
-        source_process_id: Some(source.process_id as i64),
-        source_executable: source.executable_path.clone(),
+        source_microphone: device,
+        source_application: source.app().map(|a| a.display_name.clone()),
+        source_process_id: source.app().map(|a| a.process_id as i64),
+        source_executable: source.app().and_then(|a| a.executable_path.clone()),
         model_id: Some(spec.model_id.clone()),
         recognition_language: Some(settings.recognition_language.clone()),
         engine_id: DEFAULT_ENGINE_ID.to_string(),
@@ -137,4 +157,58 @@ pub fn stop_capture(state: State<'_, AppState>) -> bool {
 #[tauri::command]
 pub fn get_active_session(state: State<'_, AppState>) -> Option<crate::sessions::SessionEvent> {
     state.sessions.get_active_session()
+}
+
+#[tauri::command]
+pub async fn list_microphones() -> Result<Vec<Microphone>, AppError> {
+    crate::edition::require_microphone()?;
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::audio::windows::mic::list)
+            .await
+            .map_err(|_| AppError::internal("Microphone enumeration failed"))?
+    }
+    #[cfg(not(windows))]
+    Err(AppError::unsupported("Windows only"))
+}
+
+#[tauri::command]
+pub async fn start_microphone(
+    window: tauri::WebviewWindow,
+    device_id: String,
+    test_only: bool,
+    confirmed: bool,
+) -> Result<CaptureSnapshot, AppError> {
+    crate::edition::require_microphone()?;
+    if window.label() != "main" || !confirmed || device_id.is_empty() {
+        return Err(AppError::invalid_input(
+            "Confirm the selected input in the main window.",
+        ));
+    }
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            let mic = crate::audio::windows::mic::list()?
+                .into_iter()
+                .find(|m| m.available && m.id == device_id)
+                .ok_or_else(|| {
+                    AppError::new("mic_unavailable", "Refresh and reselect the microphone.")
+                })?;
+            let state = window.state::<AppState>();
+            if test_only {
+                let _starting = state
+                    .capture
+                    .start_guard
+                    .try_lock()
+                    .map_err(|_| AppError::new("capture_busy", "Already starting."))?;
+                state.capture.test_microphone(mic)
+            } else {
+                start_input(&state, LiveSource::Microphone(mic))
+            }
+        })
+        .await
+        .map_err(|_| AppError::internal("Microphone task failed"))?
+    }
+    #[cfg(not(windows))]
+    Err(AppError::unsupported("Windows only"))
 }

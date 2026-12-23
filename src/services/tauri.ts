@@ -198,6 +198,7 @@ export interface SessionSummary {
   title: string;
   description: string | null;
   tags: string[];
+  sourceMicrophone?: string | null;
   sourceApplication: string | null;
   sourceProcessId: number | null;
   sourceExecutable: string | null;
@@ -554,7 +555,13 @@ export interface CaptureRecoveryDiagnostics {
   notificationMode: string | null;
 }
 
+export interface Microphone { id: string; name: string; available: boolean; isDefault: boolean }
+export const listMicrophones = () => invoke<Microphone[]>("list_microphones");
+export const startMicrophone = (deviceId: string, testOnly: boolean) =>
+  invoke<CaptureSnapshot>("start_microphone", { deviceId, testOnly, confirmed: true });
+
 export interface CaptureStatus {
+  microphone?: Microphone | null;
   state: CaptureState;
   sessionId: string | null;
   streamId: string | null;
@@ -741,6 +748,7 @@ export interface SessionEvent {
   durationMs: number | null;
   segmentCount: number;
   wordCount: number;
+  sourceMicrophone?: string | null;
   sourceApplication: string | null;
   sourceProcessId: number | null;
   sourceExecutable: string | null;

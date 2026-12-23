@@ -65,6 +65,18 @@ impl EventSink for TauriEventSink {
     }
 
     fn capture_status(&self, status: &CaptureStatus) {
+        if let Some(input) = &status.microphone {
+            use tauri::Manager;
+            if let Some(window) = self.app.get_webview_window("main") {
+                let name = crate::edition::current().name;
+                let title = if status.finished_at_ms.is_none() {
+                    format!("{name} · 🎙 {}", input.name)
+                } else {
+                    name.to_owned()
+                };
+                let _ = window.set_title(&title);
+            }
+        }
         emit(&self.app, "capture-status", status);
     }
 

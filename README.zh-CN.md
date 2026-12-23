@@ -185,7 +185,13 @@ Voxen 面向注重隐私、偏好离线处理的用户：从单个应用（例�
 
 ## 音频捕获说明
 
-Voxen 仅通过 Windows WASAPI Process Loopback（`ActivateAudioInterfaceAsync` + `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK` + `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE`）捕获所选应用的进程树音频。它通过 `AUTOCONVERTPCM` 请求 48 kHz 立体声 PCM16，并在诊断中报告端点混音格式；绝不使用麦克风、系统全局/默认设备回环、虚拟音频线或自动回退到其他音源。所选进程通过可执行文件路径、PID 和进程创建时间共同识别，避免 PID 复用误判。受保护/DRM 音频可能静音或无法捕获，Voxen 会如实报告诊断而不绕过保护。捕获音频仅保存在内存中（有界 30 秒环形缓冲，不写磁盘音频），由 Silero VAD 和 NeMo-Speech.cpp 在本地处理。
+**麦克风输入（仅限标准版 Beta 和 Lite Beta）**
+
+默认仍选应用音频。在主窗口切换到「麦克风 · Beta」，确认设备名称，勾选授权后可先测试音量。测试最多 5 秒，可随时停止，不转录、不保存音频。另行点击「开始麦克风转录」才能识别。转录中可使用原有字幕和中文翻译。标准版历史包含输入设备名称，Lite 不保留历史。切换来源前先停止。设备断开后请重新连接、刷新并重新选择。关闭到托盘可能继续采集，请点击停止释放设备。
+
+**应用音频（稳定版和 Beta）**
+
+在应用音频模式下，Voxen 仅通过 Windows WASAPI Process Loopback（`ActivateAudioInterfaceAsync` + `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK` + `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE`）捕获所选应用的进程树音频。它通过 `AUTOCONVERTPCM` 请求 48 kHz 立体声 PCM16，并在诊断中报告端点混音格式；绝不使用麦克风、系统全局/默认设备回环、虚拟音频线或自动回退到其他音源。所选进程通过可执行文件路径、PID 和进程创建时间共同识别，避免 PID 复用误判。受保护/DRM 音频可能静音或无法捕获，Voxen 会如实报告诊断而不绕过保护。捕获音频仅保存在内存中（有界 30 秒环形缓冲，不写磁盘音频），由 Silero VAD 和 NeMo-Speech.cpp 在本地处理。
 
 ## 英文 / 简体中文界面支持
 
@@ -246,7 +252,7 @@ CUDA、实时节拍（英语 → Nemotron EN 0.6B；其余七种 → Nemotron 3.
 - **可选翻译限制**——仅支持 CPU INT8（不提供 CUDA 翻译），支持英语、德语、西班牙语、日语、葡萄牙语和法语翻译为简体中文，以及中文直通；**不提供韩语翻译**。临时和已确认片段均可翻译，且永不阻塞 ASR。模型权重不随安装包分发，每个所需 OPUS-MT 模型目录需在模型管理器中下载（每个约 80 MB；中间路线复用共享的 `opus-mt-en-zh`）。模型缺失、损坏或无法初始化时翻译开关被禁用，并提供直接的模型管理链接。
 - **多语言限制**——仅支持手动选择语言，不提供自动语言检测。英语（默认）使用英语专用模型；简体中文、日语、德语、葡萄牙语、法语、西班牙语和韩语需要单独下载 Nemotron 3.5 模型（约 707 MiB）并接受许可协议。模型缺失时绝不会静默回退到英语或其他语言。简体中文（`zh-CN`）属于广覆盖质量档位，在小样本中的人名/生僻词表现低于欧洲语言；日语/韩语小样本 CER 也相对较高。可选本地翻译独立于 ASR 质量。已验证质量/性能及未验证项见 [docs/MULTILINGUAL_MODEL_GUIDE.md](docs/MULTILINGUAL_MODEL_GUIDE.md) 与 [validation/phase10/README.md](validation/phase10/README.md)。
 - **Phase 10 手动语言验证：** 在参考机器上通过 ASR 工作线程与 SQLite/导出链路测试了真实 FLEURS `dev` 录音（每种语言 3 段）的全部八种手动选择语言；所有用例均通过历史/导出检查（Unicode 文本、识别语言元数据、词时间戳）。原有 13 个 ignored 英语/音频硬件测试保留；逐语言实时 WASAPI 捕获、完整 FLEURS、8 GB 以下显存和低配硬件**未测试**。
-- **不支持麦克风/系统全局捕获/回退**——仅捕获所选应用进程树。
+- **稳定版**仅捕获所选应用进程树。Beta 额外支持手动选择输入设备。两种来源不能混采，也不会自动切换。
 - **无音频磁盘缓冲**——使用有界内存环形缓冲，溢出会被报告。
 - **未实现 Parakeet 推理**——仅注册/可下载。
 - **无原生词汇偏置**——仅对最终文本进行保守后处理。
