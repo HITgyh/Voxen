@@ -33,6 +33,44 @@ export function useMicrophone(version: string | undefined, status: CaptureStatus
     }
   }, [failure?.atMs, failure?.code]);
 
+  // Watch metadata only while the user is choosing a microphone. A changed
+  // default never changes the selection, and reconnecting cannot restore consent.
+  useEffect(() => {
+    if (!enabled || locked) return;
+    let disposed = false;
+    let checking = false;
+    async function checkDevices() {
+      if (document.hidden || checking) return;
+      checking = true;
+      const request = revision.current;
+      try {
+        const devices = await listMicrophones();
+        if (disposed || request !== revision.current) return;
+        const selected = devices.find(m => m.id === id && m.available);
+        if (!selected || selected.name !== device?.name) setConsent(false);
+        setInputs(previous => previous.length === devices.length && previous.every((m, index) => {
+          const next = devices[index];
+          return m.id === next.id && m.name === next.name && m.available === next.available && m.isDefault === next.isDefault;
+        }) ? previous : devices);
+      } catch {
+        if (disposed || request !== revision.current) return;
+        setConsent(false);
+        setInputs([]);
+      } finally {
+        checking = false;
+      }
+    }
+    const timer = window.setInterval(checkDevices, 3000);
+    window.addEventListener("focus", checkDevices);
+    document.addEventListener("visibilitychange", checkDevices);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", checkDevices);
+      document.removeEventListener("visibilitychange", checkDevices);
+    };
+  }, [enabled, locked, id, device?.name]);
+
   async function refresh() {
     const request = ++revision.current;
     setPending(true);
@@ -45,6 +83,7 @@ export function useMicrophone(version: string | undefined, status: CaptureStatus
       // Resolve the default exactly once. Never replace a missing choice on refresh.
       setId(previous => previous || devices.find(m => m.available && m.isDefault)?.id || "");
     } catch (cause) {
+      if (request !== revision.current) return;
       setInputs([]);
       setMessage(toAppError(cause).message);
     } finally {
@@ -59,6 +98,7 @@ export function useMicrophone(version: string | undefined, status: CaptureStatus
     try {
       await startMicrophone(id, true);
     } catch (cause) {
+      setConsent(false);
       const error = toAppError(cause);
       setMessage(localizeBackendError(error.code, error.message));
     } finally {
@@ -95,5 +135,5 @@ export function useMicrophone(version: string | undefined, status: CaptureStatus
       {message && <small role="alert">{message}</small>}
     </>)}
   </div>;
-  return { controls, enabled, ready, test, id: enabled && ready ? id : undefined };
+  return { controls, enabled, ready, test, revoke: () => setConsent(false), id: enabled && ready ? id : undefined };
 }

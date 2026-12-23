@@ -338,7 +338,9 @@ export function LivePage() {
       disabled: capture.busyAction !== null || capture.busyAction === "start",
       loading: capture.busyAction === "start",
       run: async () => {
-        if (!mic.enabled || mic.id) await capture.startLive(mic.id);
+        if (mic.enabled && !mic.id) return;
+        const started = await capture.startLive(mic.id);
+        if (mic.enabled && !started) mic.revoke();
       },
     };
   }

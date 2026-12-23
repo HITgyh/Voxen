@@ -281,6 +281,7 @@ export function QuickPanelApp({ lite }: { lite?: {
       }
     } catch (cause) {
       const err = toAppError(cause);
+      if (mic.enabled) mic.revoke();
       setError(mic.enabled ? localizeBackendError(err.code, err.message) : err.message);
     } finally {
       setBusy(null);

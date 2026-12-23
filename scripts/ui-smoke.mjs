@@ -38,7 +38,7 @@ function exercise() {
     "plugin:app|identifier":(lite?"com.voxen.lite":"com.voxen.desktop")+(preview?".beta":""),
     get_settings:settings, get_capture_status:{status,metrics:null}, list_capture_sources:{sources:[source]},
     get_asr_status:{state:"ready"}, get_overlay_state:{visible:true}, get_environment:{gpus:[]},
-    get_app_info:{name:(lite?"Voxen Lite":"Voxen")+(preview?" Beta":""),version:preview?"0.5.0-beta.1":"0.4.1"},get_storage_info:{}, get_backend_status:{},
+    get_app_info:{name:(lite?"Voxen Lite":"Voxen")+(preview?" Beta":""),version:preview?"0.5.0-beta.2":"0.4.1"},get_storage_info:{}, get_backend_status:{},
     get_translation_status:{available:true,missingModels:[],corruptModels:[],recognitionLanguage:"en"},
     list_sessions:[],list_models:{models:[model]},get_shortcut_status:{shortcuts:[]}
   };
@@ -48,10 +48,11 @@ function exercise() {
     if (setup === "source") values.list_capture_sources.sources=[];
     if (setup === "license") settings.onboarding.acceptedModelIds=[];
   }
+  let denyMic=false;
   const calls=[];
   window.isTauri=true;
   mockWindows(overlay?"overlay":"main");
-  mockIPC((cmd,args)=>{ calls.push([cmd,args]); return values[cmd] ?? null; },{shouldMockEvents:true});
+  mockIPC((cmd,args)=>{ calls.push([cmd,args]); if(denyMic && cmd==="start_microphone") throw {code:"mic_denied",message:"access denied"}; return values[cmd] ?? null; },{shouldMockEvents:true});
   const check=(ok,msg)=>{if(!ok)throw Error(msg)};
   const send=(event,payload)=>window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event,payload});
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -155,6 +156,17 @@ function exercise() {
       const input=find(".mic-controls > select");
       check(input?.value==="one" && input.querySelector('[value="off"]').disabled,"default or unavailable input");
       check(find(selector).disabled,"missing consent guard");
+      const rescan=async()=>{window.dispatchEvent(new Event("focus"));await wait(100)};
+      find(".mic-controls input").click(); await wait(80);
+      values.list_microphones=values.list_microphones.map(m=>({...m,isDefault:m.id==="two"}));
+      await rescan();
+      check(input.value==="one" && find(".mic-controls input").checked,"changed default replaced explicit selection");
+      values.list_microphones=values.list_microphones.map(m=>m.id==="one"?{...m,available:false}:m);
+      await rescan();
+      check(!input.value && !find(".mic-controls input").checked && find(selector).disabled,"idle unplug kept authorization");
+      values.list_microphones=values.list_microphones.map(m=>m.id==="off"?m:{...m,available:true,isDefault:m.id==="one"});
+      await rescan();
+      check(input.value==="one" && !find(".mic-controls input").checked && find(selector).disabled,"idle reconnect restored consent");
       change(input,"two"); await wait(80);
       find(".mic-controls input").click();await wait(80);
       find(".mic-controls > button").click();await wait(100);
@@ -181,6 +193,19 @@ function exercise() {
       await wait(100);
       check(find(".mic-controls > select").value==="two" && !find(".mic-controls input").checked && find(selector).disabled,"reconnect bypassed consent");
       check(calls.filter(([cmd])=>cmd==="start_microphone").length===2,"automatic microphone restart");
+      denyMic=true;
+      for(const button of [".mic-controls > button",selector]){
+        find(".mic-controls input").click();await wait(80);
+        check(!find(button).disabled,"unable to retry microphone");
+        find(button).click();await wait(120);
+        check(!find(".mic-controls input")?.checked && find(selector).disabled,"failed start kept consent");
+      }
+      check(calls.filter(([cmd])=>cmd==="start_microphone").length===4,"unexpected mic retry");
+      change(find(".mic-row select"),"application");await wait(100);
+      const scans=calls.filter(([cmd])=>cmd==="list_microphones").length;
+      await rescan();
+      check(!find(".mic-controls input") && calls.filter(([cmd])=>cmd==="list_microphones").length===scans,"mic polling after switching to application");
+      check(!calls.some(([cmd])=>cmd==="start_capture"),"automatic application capture after mic failure");
     }
     document.title="PASS";
   })().catch(e=>document.title="FAIL "+e.message);
