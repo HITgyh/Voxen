@@ -610,6 +610,7 @@ export interface VadStatus {
 }
 
 export interface CaptureMetrics {
+  streamId: string | null;
   sessionId: string | null;
   capturedFrames: number;
   capturedDurationMs: number;

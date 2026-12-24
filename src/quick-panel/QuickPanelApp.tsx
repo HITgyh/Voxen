@@ -2,7 +2,7 @@ import { useMicrophone } from "../hooks/useMicrophone";
 import { startMicrophone } from "../services/tauri";
 import { localizeBackendError } from "../i18n/errors";
 import { InputMeter } from "../components/LiveControls";
-import { acceptStatus, isActive, orderRecent, recentRank, remember } from "../services/liveControls";
+import { acceptStatus, stillTranscribing, nextMetrics, isActive, orderRecent, recentRank, remember } from "../services/liveControls";
 import type { CaptureMetrics } from "../services/tauri";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -76,7 +76,14 @@ export function QuickPanelApp({ lite }: { lite?: {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const sourceSelectRef = useRef<HTMLSelectElement | null>(null);
-  const wasActiveRef = useRef(false);
+  const captureRef = useRef<CaptureStatus | null>(null);
+  const applyCapture = useCallback((next: CaptureStatus, sample: CaptureMetrics | null = null) => {
+    if (!acceptStatus(captureRef.current, next)) return false;
+    captureRef.current = next;
+    setCapture(next);
+    setMetrics(previous => nextMetrics(next, previous, sample));
+    return true;
+  }, []);
   const autoSelectedRef = useRef<string | null>(null);
   useResolvedTheme(settings?.theme ?? "system");
 
@@ -108,7 +115,7 @@ export function QuickPanelApp({ lite }: { lite?: {
         if (disposed) return;
         setSettings(nextSettings);
         setInterfaceLanguage(nextSettings.language);
-        setCapture(prev => acceptStatus(prev, captureSnapshot.status) ? captureSnapshot.status : prev);
+        applyCapture(captureSnapshot.status, captureSnapshot.metrics);
         setAsr(asrStatus);
         setOverlay(overlayState);
         setModels(modelsResponse);
@@ -121,14 +128,14 @@ export function QuickPanelApp({ lite }: { lite?: {
         if (disposed) unlisten();
         else unlisteners.push(unlisten);
       };
-      if (isLite) await register<CaptureMetrics>("capture-metrics", setMetrics);
+      if (isLite) await register<CaptureMetrics>("capture-metrics", next => {
+        const current = captureRef.current;
+        setMetrics(previous => nextMetrics(current, previous, next));
+      });
       await register<CaptureStatus>("capture-status", (next) => {
-        setCapture(prev => acceptStatus(prev, next) ? next : prev);
-        const nowActive = isActive(next.state);
-        if (wasActiveRef.current && !nowActive) {
-          void refreshSources();
-        }
-        wasActiveRef.current = nowActive;
+        const previous = captureRef.current;
+        if (!applyCapture(next)) return;
+        if (previous && isActive(previous.state) && !isActive(next.state)) void refreshSources();
       });
       await register<AsrStatus>("asr-status", (next) => setAsr(next));
       await register<OverlayState>("overlay-state", (next) => setOverlay(next));
@@ -271,7 +278,9 @@ export function QuickPanelApp({ lite }: { lite?: {
     setNotice(null);
     try {
       const snapshot = mic.id ? await startMicrophone(mic.id, false) : await startCapture(settings.audio.applicationId!);
-      setCapture(prev => acceptStatus(prev, snapshot.status) ? snapshot.status : prev);
+      applyCapture(snapshot.status, snapshot.metrics);
+      const current = captureRef.current;
+      if (!stillTranscribing(current, snapshot.status)) return;
       if (lite && !overlay?.visible) {
         try {
           setOverlay(await showOverlay());
@@ -424,7 +433,7 @@ export function QuickPanelApp({ lite }: { lite?: {
       },
       controls: <>
         <header><strong>{lite.version?.includes("-beta.") ? "Voxen Lite Beta" : "Voxen Lite"}</strong><span>{!captureActive && blocked && !asrLoading ? t("lite.setup") : statusLabel}</span></header>
-        {captureActive && <InputMeter metrics={metrics?.sessionId === capture?.sessionId ? metrics : null} />}
+        {captureActive && <InputMeter metrics={metrics} />}
         {mic.controls}
         {!mic.enabled && <>
         {sourceFailed && <small role="alert">{t("lite.failed")}</small>}

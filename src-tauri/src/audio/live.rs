@@ -200,6 +200,7 @@ impl CaptureManager {
             vad.last_error = None;
             *metrics = CaptureMetrics::empty(vad);
             metrics.session_id = Some(session_id.clone());
+            metrics.stream_id = Some(config.stream_id.clone());
             metrics.ring_capacity_frames = CAPTURE_SAMPLE_RATE as u64 * 30;
             metrics.asr_queue_capacity = LIVE_QUEUE_CAPACITY;
         }
@@ -328,8 +329,9 @@ impl CaptureManager {
             })
             .map_err(|e| AppError::io("Cannot start microphone test", e))?;
         *guard = Some(ActiveSession { stop, supervisor });
-        *self.metrics.write().unwrap_or_else(|e| e.into_inner()) =
-            CaptureMetrics::empty(VadStatus::empty(&VadConfig::default()));
+        let mut metrics = CaptureMetrics::empty(VadStatus::empty(&VadConfig::default()));
+        metrics.stream_id = initial.stream_id.clone();
+        *self.metrics.write().unwrap_or_else(|e| e.into_inner()) = metrics;
         set_status(&self.status, &self.sink, |s| *s = initial);
         let snapshot = self.snapshot();
         let _ = tx.send(());

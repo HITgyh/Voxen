@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { acceptStatus, isActive, meterValue, orderRecent, rebaseDraft, remember } from "../src/services/liveControls.ts";
+import { acceptStatus, nextMetrics, stillTranscribing, isActive, meterValue, orderRecent, rebaseDraft, remember } from "../src/services/liveControls.ts";
 import { captionLayout } from "../src/services/subtitleStyle.ts";
 
 test("old snapshots and delayed stops cannot replace a newer session", () => {
@@ -11,6 +11,30 @@ test("old snapshots and delayed stops cannot replace a newer session", () => {
   assert.equal(acceptStatus(stop, {...now, updatedAtMs:150}), false);
   assert.equal(acceptStatus({...now,sessionId:"next",startedAtMs:150},stop),false);
   assert.equal(acceptStatus(now, {sessionId:null}),false);
+});
+test("rapid microphone tests isolate levels without transcript sessions", () => {
+  let previous=null;
+  for(let i=1;i<=1000;i++){
+    const status={sessionId:null,streamId:"test-"+i};
+    const level={...status,updatedAtMs:i,peakLevel:0.4};
+    assert.equal(nextMetrics(status,previous,null),null);
+    assert.equal(nextMetrics(status,null,level),level);
+    assert.equal(nextMetrics(status,level,{...level,updatedAtMs:i-1}),level);
+    assert.equal(nextMetrics(status,level,{...previous,updatedAtMs:i+1}),level);
+    previous=level;
+  }
+  assert.equal(nextMetrics({sessionId:null,streamId:null},null,previous),null);
+});
+test("a late start cannot reopen captions or reverse a pending stop",()=>{
+  const live={state:"capturing",sessionId:"a",startedAtMs:1,updatedAtMs:10};
+  const stopping={...live,state:"stopping"};
+  assert.equal(acceptStatus(live,{...live,state:"starting"}),false);
+  assert.equal(acceptStatus(stopping,live),false);
+  assert.equal(acceptStatus(stopping,{...live,state:"idle",finishedAtMs:10}),true);
+  assert.ok(stillTranscribing(live,live));
+  for(const current of [stopping,{...live,sessionId:"b"},{...live,state:"idle",finishedAtMs:10},null]){
+    assert.equal(stillTranscribing(current,live),false);
+  }
 });
 test("device recovery and loading retain the stop action", () => {
   for (const state of ["starting","capturing","device_changed","reconnecting","resuming","reconnected"]) assert.ok(isActive(state));

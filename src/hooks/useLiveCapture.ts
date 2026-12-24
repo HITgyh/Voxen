@@ -1,4 +1,4 @@
-import { acceptStatus, isActive } from "../services/liveControls";
+import { acceptStatus, stillTranscribing, isActive, nextMetrics } from "../services/liveControls";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { localizeBackendError } from "../i18n/errors";
@@ -55,7 +55,13 @@ export function useLiveCapture({
   const onSelectSourceRef = useRef(onSelectSource);
   const onCaptureStartedRef = useRef(onCaptureStarted);
   const autoSelectedRef = useRef<string | null>(null);
-  statusRef.current = status;
+  const applyCapture = useCallback((next: CaptureStatus, sample: CaptureMetrics | null = null) => {
+    if (!acceptStatus(statusRef.current, next)) return false;
+    statusRef.current = next;
+    setStatus(next);
+    setMetrics(previous => nextMetrics(next, previous, sample));
+    return true;
+  }, []);
   confirmedRef.current = confirmedApplicationId;
   selectedIdRef.current = selectedId;
   sourcesRef.current = sources;
@@ -100,8 +106,7 @@ export function useLiveCapture({
           getActiveSession(),
         ]);
         if (!disposed) {
-          setStatus(prev => acceptStatus(prev, snapshot.status) ? snapshot.status : prev);
-          setMetrics(snapshot.metrics);
+          applyCapture(snapshot.status, snapshot.metrics);
           if (activeSession) setSessionEvent(activeSession);
         }
       } catch (cause) {
@@ -119,9 +124,7 @@ export function useLiveCapture({
 
       await register<CaptureStatus>("capture-status", (next) => {
         const previous = statusRef.current;
-        if (!acceptStatus(previous, next)) return;
-        statusRef.current = next;
-        setStatus(next);
+        if (!applyCapture(next)) return;
         if (
           previous?.sessionId &&
           next.sessionId &&
@@ -136,7 +139,10 @@ export function useLiveCapture({
           });
         }
       });
-      await register<CaptureMetrics>("capture-metrics", (next) => { if (next.sessionId === statusRef.current?.sessionId) setMetrics(next); });
+      await register<CaptureMetrics>("capture-metrics", (next) => {
+        const current = statusRef.current;
+        setMetrics(previous => nextMetrics(current, previous, next));
+      });
       await register<LiveAsrMetrics>("live-asr-metrics", (next) => {
         const currentSession = statusRef.current?.sessionId;
         if (currentSession && next.sessionId !== currentSession) return;
@@ -279,8 +285,9 @@ export function useLiveCapture({
         setSelectedId(targetSource.applicationId);
       }
       const snapshot = microphoneId ? await startMicrophone(microphoneId, false) : await startCaptureCommand(targetId!);
-      setStatus(prev => acceptStatus(prev, snapshot.status) ? snapshot.status : prev);
-      setMetrics(snapshot.metrics);
+      applyCapture(snapshot.status, snapshot.metrics);
+      const current = statusRef.current;
+      if (!stillTranscribing(current, snapshot.status)) return false;
       if (!microphoneId) setSelectedId(targetId);
       onCaptureStartedRef.current?.();
       try {
@@ -312,9 +319,8 @@ export function useLiveCapture({
 
   const clearError = useCallback(() => {
     setError(null);
-    setStatus((previous) =>
-      previous && previous.lastError ? { ...previous, lastError: null } : previous,
-    );
+    const previous = statusRef.current;
+    if (previous?.lastError) applyCapture({ ...previous, lastError: null });
   }, []);
 
   return {

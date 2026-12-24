@@ -173,6 +173,12 @@ function exercise() {
       check(calls.some(([cmd,a])=>cmd==="start_microphone" && a.deviceId==="two" && a.testOnly && a.confirmed),"test did not use selected device");
       const mic={...status,application:null,microphone:values.list_microphones[1],scope:"microphone_test",sessionId:null,streamId:"test",startedAtMs:10,updatedAtMs:10};
       await send("capture-status",mic);await wait(120);
+      const sample={sessionId:null,streamId:"test",updatedAtMs:10,peakLevel:0.5};
+      await send("capture-metrics",sample);await wait(60);
+      const level=find(".input-meter meter")?.value;
+      check(level>0,"missing microphone test level");
+      await send("capture-metrics",{...sample,streamId:"obsolete",updatedAtMs:11,peakLevel:0});await wait(60);
+      check(find(".input-meter meter")?.value===level,"stale microphone test level");
       check(find(".mic-row select").disabled && document.body.innerText.includes("USB mic"),"mic not locked");
       const stops=calls.filter(([cmd])=>cmd==="stop_capture").length;
       find(selector).click();await wait(100);

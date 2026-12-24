@@ -210,6 +210,7 @@ impl CaptureStatus {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureMetrics {
+    pub stream_id: Option<String>,
     pub session_id: Option<String>,
     /// Frames captured at 48 kHz stereo (source frames).
     pub captured_frames: u64,
@@ -252,6 +253,7 @@ pub struct CaptureMetrics {
 impl CaptureMetrics {
     pub fn empty(vad: VadStatus) -> Self {
         Self {
+            stream_id: None,
             session_id: None,
             captured_frames: 0,
             captured_duration_ms: 0,
@@ -560,8 +562,11 @@ mod tests {
         assert_eq!(value["backend"], "wasapi_process_loopback");
         assert_eq!(value["captureFormat"]["sampleRate"], 48000);
         assert_eq!(value["captureFormat"]["sampleFormat"], "pcm16");
-        let metrics = CaptureMetrics::empty(VadStatus::empty(&Default::default()));
+        let mut metrics = CaptureMetrics::empty(VadStatus::empty(&Default::default()));
+        metrics.stream_id = Some("level-test".into());
         let value = serde_json::to_value(&metrics).expect("json");
+        assert_eq!(value["streamId"], "level-test");
+        assert!(value["sessionId"].is_null());
         assert_eq!(value["droppedFrames"], 0);
         assert!(value.get("captureToProcessMsAvg").is_some());
         assert!(value.get("vad").is_some());
