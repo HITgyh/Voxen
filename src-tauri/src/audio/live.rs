@@ -258,6 +258,31 @@ impl CaptureManager {
         mic: crate::audio::capture::Microphone,
     ) -> Result<CaptureSnapshot, AppError> {
         crate::edition::require_microphone()?;
+        self.spawn_level_test(mic.clone(), move |cancel, ready, packet| {
+            windows::mic::run(
+                &mic,
+                || cancel.load(Ordering::Acquire),
+                |_| ready(),
+                packet,
+                Some(Duration::from_secs(5)),
+            )
+        })
+    }
+
+    // Keep the session lifecycle independent of device I/O so cancellation,
+    // transient failures and immediate retries can be tested without audio.
+    #[cfg(target_os = "windows")]
+    fn spawn_level_test(
+        &self,
+        mic: crate::audio::capture::Microphone,
+        run: impl FnOnce(
+                &AtomicBool,
+                &dyn Fn(),
+                &mut dyn FnMut(RawAudioPacket),
+            ) -> Result<(), CaptureErrorInfo>
+            + Send
+            + 'static,
+    ) -> Result<CaptureSnapshot, AppError> {
         self.reap_finished();
         let mut guard = self.active.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_some() {
@@ -274,7 +299,7 @@ impl CaptureManager {
         let mut initial = CaptureStatus::idle();
         initial.scope = "microphone_test".into();
         initial.backend = "wasapi_input".into();
-        initial.microphone = Some(mic.clone());
+        initial.microphone = Some(mic);
         initial.state = CaptureState::Starting;
         initial.started_at_ms = Some(now_ms());
         initial.stream_id = Some(uuid::Uuid::new_v4().to_string());
@@ -287,17 +312,19 @@ impl CaptureManager {
                 }
                 let mut last = Instant::now();
                 let mut peak = 0f32;
-                let result = windows::mic::run(
-                    &mic,
-                    || cancel.load(Ordering::Acquire),
-                    |_| {
+                let result = run(
+                    &cancel,
+                    &|| {
                         set_status(&status, &sink, |s| {
                             if !cancel.load(Ordering::Acquire) {
                                 s.state = CaptureState::Capturing
                             }
                         });
                     },
-                    |packet| {
+                    &mut |packet| {
+                        if cancel.load(Ordering::Acquire) {
+                            return;
+                        }
                         for pair in packet.data.as_chunks::<2>().0 {
                             peak = peak.max(
                                 i16::from_le_bytes([pair[0], pair[1]]).unsigned_abs() as f32
@@ -315,16 +342,20 @@ impl CaptureManager {
                             peak = 0.;
                         }
                     },
-                    Some(Duration::from_secs(5)),
                 );
+                // Stop can race a final device read. Do not surface a disconnect
+                // caused by cancellation as a new error on the next test.
                 set_status(&status, &sink, |s| {
+                    let error = result
+                        .err()
+                        .filter(|e| e.code != "mic_unavailable" || !cancel.load(Ordering::Acquire));
                     s.finished_at_ms = Some(now_ms());
-                    s.state = if result.is_err() {
+                    s.state = if error.is_some() {
                         CaptureState::Error
                     } else {
                         CaptureState::Idle
                     };
-                    s.last_error = result.err();
+                    s.last_error = error;
                 });
             })
             .map_err(|e| AppError::io("Cannot start microphone test", e))?;
@@ -2052,6 +2083,84 @@ mod tests {
                 },
             })
         }
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn microphone_level_test_survives_repeated_stops_and_device_errors() {
+        let h = LiveHarness::new();
+        let manager = &h.manager;
+        let mic = crate::audio::capture::Microphone {
+            id: "fixture".into(),
+            name: "Fixture input".into(),
+            is_default: false,
+            available: true,
+        };
+        let mut streams = std::collections::HashSet::new();
+        let timeout = Duration::from_secs(3);
+        for i in 0..100 {
+            let (started, wait) = mpsc::channel();
+            let (finish, release) = mpsc::channel();
+            let scenario = i % 5;
+            let snapshot = manager
+                .spawn_level_test(mic.clone(), move |cancel, ready, _| {
+                    if scenario != 0 {
+                        ready();
+                    }
+                    started.send(()).unwrap();
+                    release.recv_timeout(timeout).unwrap();
+                    if scenario == 0 {
+                        ready();
+                    }
+                    assert_eq!(cancel.load(Ordering::Acquire), scenario < 2);
+                    match scenario {
+                        1 | 2 => Err(CaptureErrorInfo::new(
+                            "mic_unavailable",
+                            "Disconnected",
+                            None,
+                            false,
+                        )),
+                        3 => Err(CaptureErrorInfo::new("mic_denied", "Denied", None, false)),
+                        _ => Ok(()),
+                    }
+                })
+                .unwrap();
+            assert_eq!(snapshot.status.stream_id, snapshot.metrics.stream_id);
+            assert!(streams.insert(snapshot.status.stream_id.unwrap()));
+            assert!(snapshot.status.session_id.is_none());
+            assert_eq!(snapshot.metrics.peak_level, 0.);
+            wait.recv_timeout(timeout).unwrap();
+            assert!(manager
+                .spawn_level_test(mic.clone(), |_, _, _| panic!("overlap"))
+                .is_err());
+            if scenario < 2 {
+                assert!(manager.stop());
+                assert_eq!(manager.status().state, CaptureState::Stopping);
+            }
+            finish.send(()).unwrap();
+            assert!(manager.wait_until_idle(timeout));
+            let status = manager.status();
+            assert!(status.finished_at_ms.is_some());
+            let expected = match scenario {
+                2 => Some("mic_unavailable"),
+                3 => Some("mic_denied"),
+                _ => None,
+            };
+            assert_eq!(
+                status.last_error.as_ref().map(|e| e.code.as_str()),
+                expected
+            );
+            assert_eq!(
+                status.state,
+                if expected.is_some() {
+                    CaptureState::Error
+                } else {
+                    CaptureState::Idle
+                }
+            );
+            assert!(!manager.is_active());
+        }
+        assert!(h.sink.transcripts.lock().unwrap().is_empty());
     }
 
     #[test]
