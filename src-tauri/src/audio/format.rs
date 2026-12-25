@@ -190,6 +190,7 @@ pub struct StreamingResampler {
     ratio: f64,
     half_taps: i64,
     cutoff: f64,
+    fixed_weights: Option<Box<[f64]>>,
     buffer: Vec<f32>,
     buffer_start: i64,
     total_input: i64,
@@ -209,7 +210,8 @@ impl StreamingResampler {
         }
         let ratio = input_rate as f64 / output_rate as f64;
         let cutoff = (output_rate as f64 / input_rate as f64).min(1.0) * 0.92;
-        Ok(Self {
+        let mut result = Self {
+            fixed_weights: None,
             input_rate,
             output_rate,
             ratio,
@@ -221,7 +223,17 @@ impl StreamingResampler {
             next_input_abs: 0,
             next_output: 0,
             finished: false,
-        })
+        };
+        // Integer decimation (notably 48 kHz to 16 kHz) always uses the same
+        // fractional phase. Keep the original tap order and normalization.
+        if input_rate > output_rate && input_rate.is_multiple_of(output_rate) {
+            result.fixed_weights = Some(
+                (1 - result.half_taps..=result.half_taps)
+                    .map(|index| result.weight_at(index, 0.0))
+                    .collect(),
+            );
+        }
+        Ok(result)
     }
 
     fn passthrough(&self) -> bool {
@@ -250,8 +262,6 @@ impl StreamingResampler {
             let available = self.buffer.len();
             if available > 0 {
                 out.extend_from_slice(&self.buffer);
-                self.next_input_abs += available as i64;
-                self.total_input = self.next_input_abs;
                 self.next_output += available as u64;
                 self.buffer.clear();
                 self.buffer_start = self.next_input_abs;
@@ -267,8 +277,8 @@ impl StreamingResampler {
                 }
             } else {
                 // Need input samples covering [base - H + 1, base + H].
-                let base = center.floor() as i64;
-                let last_needed = base + self.half_taps - 1;
+                // Only an integral center has a zero coefficient at base + H.
+                let last_needed = center.ceil() as i64 + self.half_taps - 1;
                 if last_needed >= self.next_input_abs {
                     break;
                 }
@@ -279,7 +289,10 @@ impl StreamingResampler {
             let mut sum = 0.0f64;
             let mut weight_sum = 0.0f64;
             for idx in first..=last {
-                let w = self.weight_at(idx, center);
+                let w = match &self.fixed_weights {
+                    Some(weights) => weights[(idx - first) as usize],
+                    None => self.weight_at(idx, center),
+                };
                 if w == 0.0 {
                     continue;
                 }
@@ -598,6 +611,110 @@ mod tests {
             .map(|(a, b)| (a - b).abs())
             .fold(0.0f32, f32::max);
         assert!(max_diff < 1e-6, "chunked output differs: {max_diff}");
+    }
+
+    #[test]
+    fn cached_decimation_matches_uncached_reference_exactly() {
+        let mut reference = StreamingResampler::new(48000, 16000).unwrap();
+        let mut cached = StreamingResampler::new(48000, 16000).unwrap();
+        assert!(cached.fixed_weights.is_some());
+        reference.fixed_weights = None;
+        let samples: Vec<_> = (0..12349)
+            .map(|i| ((i * 47 % 257) - 128) as f32 / 128.)
+            .collect();
+        for block in samples.chunks(137) {
+            assert_eq!(cached.process(block), reference.process(block));
+        }
+        assert_eq!(cached.flush(), reference.flush());
+    }
+
+    #[test]
+    fn fractional_resampling_is_independent_of_packet_boundaries() {
+        let samples: Vec<_> = (0..4410)
+            .map(|i| ((i * 47 % 257) - 128) as f32 / 128.)
+            .collect();
+        for rate in [16000, 48000] {
+            let mut whole = StreamingResampler::new(44100, rate).unwrap();
+            let mut expected = whole.process(&samples);
+            expected.extend(whole.flush());
+            for chunk in [1, 17, 441] {
+                let mut streaming = StreamingResampler::new(44100, rate).unwrap();
+                let mut output = Vec::new();
+                for block in samples.chunks(chunk) {
+                    output.extend(streaming.process(block));
+                }
+                output.extend(streaming.flush());
+                assert_eq!(output.len(), expected.len());
+                assert!(output.iter().eq(&expected), "rate={rate} chunk={chunk}");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "Accelerated one-hour synthetic audio test; run with optimizations"]
+    fn hour_of_streaming_audio_is_bounded() {
+        use crate::audio::ring::{default_ring, PopResult, RawAudioPacket};
+        use std::time::{Duration, Instant};
+        let (producer, consumer) = default_ring(48000);
+        let mut converter =
+            AudioConverter::new(AudioFormat::new(48000, 2, SampleFormat::Pcm16)).unwrap();
+        let input = sine(700., 48000, 0.01, 2, SampleFormat::Pcm16);
+        let mut histogram = [0u32; 4096];
+        let mut frames = 0u64;
+        let mut hash = 0u64;
+        let mut capacity = 0;
+        let start = Instant::now();
+        for i in 0..360000u64 {
+            let tick = Instant::now();
+            producer.try_push(RawAudioPacket {
+                sequence: i + 1,
+                start_frame: i * 480,
+                frames: 480,
+                received_at_ms: i * 10,
+                data: input.clone(),
+                silent: false,
+                discontinuity: false,
+            });
+            let PopResult::Packet(packet) = consumer.pop_timeout(Duration::ZERO) else {
+                panic!("missing packet")
+            };
+            let output = converter.process(&packet.data).unwrap();
+            histogram[((tick.elapsed().as_nanos() / 100) as usize).min(4095)] += 1;
+            frames += output.len() as u64;
+            for sample in output {
+                hash = hash.wrapping_mul(31).wrapping_add(sample.to_bits() as u64);
+            }
+            if i == 100 {
+                capacity = converter.resampler.buffer.capacity();
+            }
+            if i > 100 {
+                assert_eq!(capacity, converter.resampler.buffer.capacity());
+            }
+            assert!(converter.resampler.buffer.len() <= 32);
+        }
+        let tail = converter.flush();
+        frames += tail.len() as u64;
+        for sample in tail {
+            hash = hash.wrapping_mul(31).wrapping_add(sample.to_bits() as u64);
+        }
+        let elapsed = start.elapsed();
+        let stats = consumer.stats();
+        assert_eq!(frames, 3600 * 16000);
+        assert_eq!(stats.dropped_frames, 0);
+        assert_eq!(stats.buffered_frames, 0);
+        assert_eq!(stats.peak_buffered_frames, 480);
+        let percentile = |target| {
+            let mut count = 0;
+            histogram
+                .iter()
+                .position(|n| {
+                    count += n;
+                    count >= target
+                })
+                .unwrap() as f64
+                / 10.
+        };
+        println!("elapsed={elapsed:?} P50={}us P95={}us frames={frames} hash={hash:x} capacity={capacity}",percentile(180000),percentile(342000));
     }
 
     #[test]
