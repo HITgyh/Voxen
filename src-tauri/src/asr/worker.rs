@@ -1878,6 +1878,105 @@ mod tests {
             .to_path_buf()
     }
 
+    // Feed the same local speech fixture at real-time pace. Discard each
+    // session's test events so the recorder cannot masquerade as an ASR leak.
+    #[test]
+    #[ignore = "Requires local English model, runtime, and a mono 16 kHz speech WAV"]
+    fn sustained_model_reuse() {
+        use crate::events::RecordingEventSink;
+        use crate::models::ModelRegistry;
+        let env_path = |key| PathBuf::from(std::env::var_os(key).expect(key));
+        let path = env_path("VOXEN_SOAK_WAV");
+        let audio = crate::audio::wav::read_mono_16k_wav(&path).expect("speech fixture");
+        assert!(!audio.samples.is_empty());
+        let rounds = std::env::var("VOXEN_SOAK_ROUNDS")
+            .unwrap_or_else(|_| "250".into())
+            .parse::<usize>()
+            .unwrap();
+        assert!(rounds > 0);
+        let backend = std::env::var("VOXEN_SOAK_BACKEND").unwrap();
+        let preference = match backend.as_str() {
+            "cuda" => BackendPreference::Cuda,
+            "cpu" => BackendPreference::Cpu,
+            _ => panic!("select cpu or cuda"),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut paths = AppPaths::from_dirs(dir.path().join("config"), dir.path().join("data"));
+        paths.ensure_directories().unwrap();
+        paths.models_dir = env_path("VOXEN_MODELS_DIR");
+        let registry = ModelRegistry::new(paths.models_dir.clone());
+        let descriptor = registry.descriptor(PRIMARY_MODEL_ID).unwrap();
+        let spec = ModelLoadSpec {
+            model_id: descriptor.id.clone(),
+            path: registry.model_path(descriptor),
+            expected_size: descriptor.size_bytes,
+            expected_sha256: descriptor.sha256.clone(),
+            filename: descriptor.filename.clone(),
+        };
+        let sink = Arc::new(RecordingEventSink::new());
+        let manager = AsrManager::new(paths, true, preference, sink.clone());
+        for i in 1..=rounds {
+            let session_id = format!("soak-{i}");
+            let job = WavJob {
+                session_id: session_id.clone(),
+                stream_id: format!("stream-{i}"),
+                wav_path: path.to_string_lossy().into_owned(),
+                samples: audio.samples.clone(),
+                sample_rate: audio.sample_rate,
+                model: spec.clone(),
+                recognition_language: "en".into(),
+                backend: preference,
+                device_index: 0,
+                realtime_paced: true,
+                cancel: manager.cancel_token(),
+            };
+            manager
+                .start_wav(job)
+                .unwrap()
+                .blocking_recv()
+                .unwrap()
+                .unwrap();
+            let deadline =
+                Instant::now() + Duration::from_secs(120 + audio.samples.len() as u64 / 8000);
+            while manager.is_busy() {
+                assert!(Instant::now() < deadline, "session {i} stalled");
+                thread::sleep(Duration::from_millis(10));
+            }
+            assert!(sink.errors.lock().unwrap().is_empty(), "session {i} failed");
+            let metrics = sink.metrics.lock().unwrap().pop().expect("ASR metrics");
+            assert_eq!(metrics.active_backend, backend);
+            assert_eq!(metrics.session_id, session_id);
+            assert!(!metrics.cancelled && metrics.final_events > 0);
+            assert_eq!(metrics.processed_audio_ms, metrics.audio_duration_ms);
+            assert!(sink
+                .transcripts
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e.is_final && !e.text.trim().is_empty()));
+            println!(
+                "SOAK {i} {} {} {} {}",
+                metrics.wall_time_ms,
+                metrics.first_text_latency_ms.unwrap(),
+                metrics.finalization_latency_ms.unwrap(),
+                metrics.final_events
+            );
+            sink.transcripts.lock().unwrap().clear();
+            sink.statuses.lock().unwrap().clear();
+            sink.metrics.lock().unwrap().clear();
+        }
+        let status = manager
+            .unload_model()
+            .unwrap()
+            .blocking_recv()
+            .unwrap()
+            .unwrap();
+        assert!(!status.engine_loaded && !status.model_ready);
+        println!("UNLOADED {rounds}");
+        // Allow external GPU counters to refresh before process teardown.
+        thread::sleep(Duration::from_secs(5));
+    }
+
     fn run_real_wav_worker(preference: BackendPreference) {
         use crate::audio::wav::read_mono_16k_wav;
         use crate::events::RecordingEventSink;
