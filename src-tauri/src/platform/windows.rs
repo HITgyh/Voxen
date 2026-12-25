@@ -2,7 +2,9 @@ use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
-use sysinfo::System;
+use sysinfo::{
+    CpuRefreshKind, MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System,
+};
 
 use crate::error::AppError;
 use crate::platform::{now_ms, CpuInfo, EnvironmentInfo, GpuInfo};
@@ -10,10 +12,14 @@ use crate::platform::{now_ms, CpuInfo, EnvironmentInfo, GpuInfo};
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub fn probe() -> EnvironmentInfo {
-    let mut sys = System::new_all().ok();
-    if let Some(system) = sys.as_mut() {
-        system.refresh_all();
-    }
+    // Startup only needs CPU topology and installed RAM. Never enumerate
+    // processes or collect their command lines on the main window's path.
+    let sys = System::new_with_specifics(
+        RefreshKind::nothing()
+            .with_cpu(CpuRefreshKind::nothing())
+            .with_memory(MemoryRefreshKind::nothing().with_ram()),
+    )
+    .ok();
 
     let logical_cores = sys.as_ref().map(|s| s.cpus().len()).unwrap_or(0);
     let brand = sys
@@ -130,9 +136,13 @@ pub fn open_in_file_manager(path: &Path) -> Result<(), AppError> {
 
 /// Current process resident set size in MiB.
 pub fn process_rss_mb() -> Option<f64> {
-    let mut sys = System::new_all().ok()?;
-    sys.refresh_all();
+    let mut sys = System::new().ok()?;
     let pid = sysinfo::Pid::from_u32(std::process::id());
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        false,
+        ProcessRefreshKind::nothing().with_memory(),
+    );
     sys.process(pid)
         .map(|process| process.memory() as f64 / (1024.0 * 1024.0))
 }
@@ -253,6 +263,11 @@ mod tests {
         assert_eq!(gpus.len(), 2);
         assert_eq!(gpus[1].name, "GPU B");
         assert_eq!(gpus[1].compute_capability, None);
+    }
+
+    #[test]
+    fn reports_resident_memory_for_current_process() {
+        assert!(process_rss_mb().is_some_and(|memory| memory > 0.0));
     }
 
     #[test]
