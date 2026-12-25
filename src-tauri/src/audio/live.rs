@@ -540,7 +540,6 @@ fn run_supervisor(ctx: SupervisorContext) {
     // 2. Start the existing ASR worker in live mode once. The loaded model,
     //    CUDA runtime, recognizer and live job are preserved across recovery.
     let (tx, rx) = mpsc::sync_channel::<LiveAudioInput>(LIVE_QUEUE_CAPACITY);
-    let finish_tx = tx.clone();
     let queue_depth = Arc::new(AtomicUsize::new(0));
     let asr_control = Arc::new(LiveAsrControl::new());
     let (done_tx, done_rx) = mpsc::channel::<()>();
@@ -616,7 +615,7 @@ fn run_supervisor(ctx: SupervisorContext) {
             Err(error) => {
                 if !recovery_active && !ready_sent {
                     fail_setup(&status, &sink, error, &ready_tx);
-                    let _ = finish_tx.send(LiveAudioInput::Finish);
+                    close_live_queue(tx);
                     let _ = done_rx.recv_timeout(Duration::from_secs(3));
                     return;
                 }
@@ -714,7 +713,7 @@ fn run_supervisor(ctx: SupervisorContext) {
         {
             drop(producer);
             let _ = processing_thread.join();
-            let _ = finish_tx.send(LiveAudioInput::Finish);
+            close_live_queue(tx);
             let _ = done_rx.recv_timeout(Duration::from_secs(5));
             fail_setup(
                 &status,
@@ -737,7 +736,7 @@ fn run_supervisor(ctx: SupervisorContext) {
                         s.stop_reason = Some(info.code.clone());
                         s.last_error = Some(info.clone());
                     });
-                    let _ = finish_tx.send(LiveAudioInput::Finish);
+                    close_live_queue(tx);
                     let _ = asr.stop_transcription();
                     let _ = done_rx.recv_timeout(Duration::from_secs(5));
                     let _ = ready_tx.send(Err(AppError::new(info.code, info.message)));
@@ -782,7 +781,7 @@ fn run_supervisor(ctx: SupervisorContext) {
                         s.stop_reason = Some(info.code.clone());
                         s.last_error = Some(info.clone());
                     });
-                    let _ = finish_tx.send(LiveAudioInput::Finish);
+                    close_live_queue(tx);
                     let _ = asr.stop_transcription();
                     let _ = done_rx.recv_timeout(Duration::from_secs(5));
                     let _ = ready_tx.send(Err(AppError::new(info.code, info.message)));
@@ -1089,7 +1088,7 @@ fn run_supervisor(ctx: SupervisorContext) {
     }
 
     // Close the ASR live job. If Processor already sent Finish this is harmless.
-    let _ = finish_tx.send(LiveAudioInput::Finish);
+    close_live_queue(tx);
     let mut asr_done = done_rx.recv_timeout(Duration::from_secs(8)).is_ok();
     if !asr_done {
         let _ = asr.stop_transcription();
@@ -1294,6 +1293,33 @@ struct ProcessorExit {
     timeline_sample: u64,
     next_utterance_index: u64,
     ring_cumulative: RingStats,
+}
+
+// Reserve before publishing: a fast worker can consume the message before
+// try_send returns. Failed attempts must not contribute to queue depth.
+fn try_queue_input(
+    tx: &SyncSender<LiveAudioInput>,
+    depth: &AtomicUsize,
+    input: LiveAudioInput,
+) -> Result<(), TrySendError<LiveAudioInput>> {
+    depth.fetch_add(1, Ordering::SeqCst);
+    let result = tx.try_send(input);
+    if result.is_err() {
+        depth.fetch_sub(1, Ordering::SeqCst);
+    }
+    result
+}
+
+// The processor has exited. If the queue is full, dropping the last sender
+// lets the worker drain queued audio and finalize on Disconnected. Never
+// block before the supervisor's bounded shutdown wait can start.
+fn close_live_queue(tx: SyncSender<LiveAudioInput>) {
+    let _ = tx.try_send(LiveAudioInput::Finish);
+}
+
+fn queue_stalled(waited: Duration, stopping: bool) -> bool {
+    // Match the existing stop grace period and the capture ring horizon.
+    waited >= Duration::from_secs(if stopping { 8 } else { 30 })
 }
 
 struct Processor {
@@ -1621,16 +1647,29 @@ impl Processor {
     /// bounded ring, which reports explicit overflow if the backlog gets too deep.
     fn send_input(&mut self, message: LiveAudioInput) -> bool {
         let mut message = message;
+        let mut waiting_since = None;
         loop {
             if self.asr_control.failure().is_some() || self.send_failed {
                 return false;
             }
-            match self.tx.try_send(message) {
-                Ok(()) => {
-                    self.queue_depth.fetch_add(1, Ordering::SeqCst);
-                    return true;
-                }
+            match try_queue_input(&self.tx, &self.queue_depth, message) {
+                Ok(()) => return true,
                 Err(TrySendError::Full(returned)) => {
+                    let elapsed = waiting_since.get_or_insert_with(Instant::now).elapsed();
+                    if queue_stalled(elapsed, self.stop.load(Ordering::Acquire)) {
+                        if matches!(
+                            returned,
+                            LiveAudioInput::Samples { .. } | LiveAudioInput::UtteranceStart { .. }
+                        ) {
+                            self.metrics.asr_queue_dropped_chunks += 1;
+                        }
+                        self.asr_control.set_failure(AppError::new(
+                            "asr_queue_stalled",
+                            "The speech recognition queue stopped draining. Restart transcription.",
+                        ));
+                        self.send_failed = true;
+                        return false;
+                    }
                     message = returned;
                     self.maybe_publish(false);
                     thread::sleep(Duration::from_millis(1));
@@ -2083,6 +2122,78 @@ mod tests {
                 },
             })
         }
+    }
+
+    #[test]
+    fn full_queue_shutdown_preserves_backlog_without_waiting_for_the_worker() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let depth = AtomicUsize::new(0);
+        try_queue_input(
+            &tx,
+            &depth,
+            LiveAudioInput::Samples {
+                utterance_index: 7,
+                samples: vec![0.25],
+            },
+        )
+        .unwrap();
+        for _ in 0..1000 {
+            assert!(matches!(
+                try_queue_input(&tx, &depth, LiveAudioInput::Finish),
+                Err(TrySendError::Full(_))
+            ));
+        }
+        assert_eq!(depth.load(Ordering::SeqCst), 1);
+        let (done, wait) = mpsc::channel();
+        let join = thread::spawn(move || {
+            close_live_queue(tx);
+            let _ = done.send(());
+        });
+        wait.recv_timeout(Duration::from_secs(2)).unwrap();
+        join.join().unwrap();
+        assert!(matches!(
+            rx.recv(),
+            Ok(LiveAudioInput::Samples {
+                utterance_index: 7,
+                ..
+            })
+        ));
+        assert!(rx.recv().is_err());
+        assert!(!queue_stalled(Duration::from_secs(7), true));
+        assert!(queue_stalled(Duration::from_secs(8), true));
+        assert!(!queue_stalled(Duration::from_secs(29), false));
+        assert!(queue_stalled(Duration::from_secs(30), false));
+    }
+
+    #[test]
+    fn fast_consumer_never_sees_an_unaccounted_message() {
+        let (tx, rx) = mpsc::sync_channel(16);
+        let depth = AtomicUsize::new(0);
+        thread::scope(|scope| {
+            let counter = &depth;
+            let reader = scope.spawn(move || {
+                for _ in 0..100000 {
+                    rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                    assert!(counter.fetch_sub(1, Ordering::SeqCst) > 0);
+                }
+            });
+            for _ in 0..100000 {
+                loop {
+                    match try_queue_input(&tx, &depth, LiveAudioInput::Finish) {
+                        Ok(()) => break,
+                        Err(TrySendError::Full(_)) => thread::yield_now(),
+                        Err(TrySendError::Disconnected(_)) => panic!("reader disconnected"),
+                    }
+                }
+            }
+            reader.join().unwrap();
+        });
+        assert_eq!(depth.load(Ordering::SeqCst), 0);
+        assert!(matches!(
+            try_queue_input(&tx, &depth, LiveAudioInput::Finish),
+            Err(TrySendError::Disconnected(_))
+        ));
+        assert_eq!(depth.load(Ordering::SeqCst), 0);
     }
 
     #[test]
