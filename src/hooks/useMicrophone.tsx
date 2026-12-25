@@ -47,10 +47,13 @@ export function useMicrophone(version: string | undefined, status: CaptureStatus
         const devices = await listMicrophones();
         if (disposed || request !== revision.current) return;
         const selected = devices.find(m => m.id === id && m.available);
-        if (!selected || selected.name !== device?.name) setConsent(false);
+        if (selected && device && selected.powerEpoch !== device.powerEpoch) {
+          setConsent(false);
+          setMessage(localizeBackendError("mic_power_changed"));
+        } else if (!selected || selected.name !== device?.name) setConsent(false);
         setInputs(previous => previous.length === devices.length && previous.every((m, index) => {
           const next = devices[index];
-          return m.id === next.id && m.name === next.name && m.available === next.available && m.isDefault === next.isDefault;
+          return m.powerEpoch === next.powerEpoch && m.id === next.id && m.name === next.name && m.available === next.available && m.isDefault === next.isDefault;
         }) ? previous : devices);
       } catch {
         if (disposed || request !== revision.current) return;
@@ -69,7 +72,7 @@ export function useMicrophone(version: string | undefined, status: CaptureStatus
       window.removeEventListener("focus", checkDevices);
       document.removeEventListener("visibilitychange", checkDevices);
     };
-  }, [enabled, locked, id, device?.name]);
+  }, [enabled, locked, id, device?.name, device?.powerEpoch]);
 
   async function refresh() {
     const request = ++revision.current;
@@ -92,11 +95,11 @@ export function useMicrophone(version: string | undefined, status: CaptureStatus
   }
 
   async function testLevel() {
-    if (locked || !ready) return;
+    if (locked || !ready || !device) return;
     setPending(true);
     setMessage("");
     try {
-      await startMicrophone(id, true);
+      await startMicrophone(device, true);
     } catch (cause) {
       setConsent(false);
       const error = toAppError(cause);
@@ -130,10 +133,10 @@ export function useMicrophone(version: string | undefined, status: CaptureStatus
       </select>
       {!pending && !device && <small role="status">{t("mic.missing")}</small>}
       <label><input type="checkbox" checked={consent} disabled={locked || !device}
-        onChange={e => setConsent(e.target.checked)} /> {t("mic.confirm")}</label>
+        onChange={e => { setConsent(e.target.checked); setMessage(""); }} /> {t("mic.confirm")}</label>
       <button type="button" disabled={!ready || locked} onClick={() => void testLevel()}>{t("mic.test")}</button>
       {message && <small role="alert">{message}</small>}
     </>)}
   </div>;
-  return { controls, enabled, ready, test, revoke: () => setConsent(false), id: enabled && ready ? id : undefined };
+  return { controls, enabled, ready, test, revoke: () => setConsent(false), confirmedDevice: enabled && ready ? device : undefined };
 }

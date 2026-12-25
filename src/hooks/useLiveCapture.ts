@@ -21,6 +21,7 @@ import {
   type CaptureSourcesResponse,
   type CaptureStatus,
   type LiveAsrMetrics,
+  type Microphone,
   type SessionEvent,
 } from "../services/tauri";
 
@@ -249,7 +250,7 @@ export function useLiveCapture({
     void selectSource(first.applicationId);
   }, [sources, confirmedApplicationId, selectSource]);
 
-  const startLive = useCallback(async (microphoneId?: string): Promise<boolean> => {
+  const startLive = useCallback(async (microphone?: Microphone): Promise<boolean> => {
     const selected =
       sourcesRef.current?.sources.find(
         (item) => item.applicationId === selectedIdRef.current,
@@ -257,14 +258,14 @@ export function useLiveCapture({
     const targetSource =
       selected?.captureSupported ? selected : null;
     const targetId = targetSource?.applicationId ?? confirmedRef.current;
-    if (!microphoneId && !targetId) {
+    if (!microphone && !targetId) {
       setError({
         code: "no_confirmed_source",
         message: localizeBackendError("no_confirmed_source"),
       });
       return false;
     }
-    if (!microphoneId && selected && !selected.captureSupported) {
+    if (!microphone && selected && !selected.captureSupported) {
       setError({
         code: "application_unavailable",
         message:
@@ -280,15 +281,15 @@ export function useLiveCapture({
     try {
       // If the user chose a source and immediately pressed Start, persist the
       // selection first (no separate confirmation step) then start capture.
-      if (!microphoneId && targetSource && targetSource.applicationId !== confirmedRef.current) {
+      if (!microphone && targetSource && targetSource.applicationId !== confirmedRef.current) {
         await onSelectSourceRef.current(targetSource);
         setSelectedId(targetSource.applicationId);
       }
-      const snapshot = microphoneId ? await startMicrophone(microphoneId, false) : await startCaptureCommand(targetId!);
+      const snapshot = microphone ? await startMicrophone(microphone, false) : await startCaptureCommand(targetId!);
       applyCapture(snapshot.status, snapshot.metrics);
       const current = statusRef.current;
       if (!stillTranscribing(current, snapshot.status)) return false;
-      if (!microphoneId) setSelectedId(targetId);
+      if (!microphone) setSelectedId(targetId);
       onCaptureStartedRef.current?.();
       try {
         const active = await getActiveSession();

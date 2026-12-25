@@ -39,6 +39,7 @@ fn devices() -> windows::core::Result<Vec<(Microphone, IMMDevice)>> {
             let label = name(&device).unwrap_or_else(|_| format!("Input {}", i + 1));
             devices.push((
                 Microphone {
+                    power_epoch: mic_power::epoch(),
                     is_default: default.as_ref() == Some(&id),
                     id,
                     name: label,
@@ -154,6 +155,7 @@ pub fn run(
     if stopped() {
         return Ok(());
     }
+    mic_power::check(mic.power_epoch)?;
     let start = Instant::now();
     let _com = ComGuard::init_mta().map_err(|_| failure(0x80004005))?;
     let (_, device) = devices()
@@ -215,6 +217,7 @@ pub fn run(
     if stopped() {
         return Ok(());
     }
+    mic_power::check(mic.power_epoch)?;
     unsafe { client.Start() }.map_err(audio_error)?;
     let _stream = Stream(client);
     setup(CaptureSetupInfo {
@@ -247,7 +250,11 @@ pub fn run(
         start_frame += frames as u64;
     };
     let mut checked = began;
-    while !stopped() && limit.is_none_or(|d| began.elapsed() < d) {
+    while !stopped() {
+        mic_power::check(mic.power_epoch)?;
+        if limit.is_some_and(|d| began.elapsed() >= d) {
+            break;
+        }
         if checked.elapsed() >= Duration::from_millis(500) {
             if unsafe { device.GetState() }.map_err(audio_error)? != DEVICE_STATE_ACTIVE {
                 return Err(failure(0x88890004));
@@ -272,6 +279,7 @@ pub fn run(
             unsafe { slice::from_raw_parts(data, len) }.to_vec()
         };
         unsafe { capture.ReleaseBuffer(frames) }.map_err(audio_error)?;
+        mic_power::check(mic.power_epoch)?;
         if frames == 0 {
             thread::sleep(Duration::from_millis(5));
             continue;
@@ -290,6 +298,7 @@ pub fn run(
             emit(bytes, silent, discontinuity);
         }
     }
+    mic_power::check(mic.power_epoch)?;
     if let Some(mut input) = native {
         emit(NativeInput::stereo(input.resampler.flush()), false, false);
     }
@@ -389,8 +398,31 @@ fn microphone_errors_require_manual_recovery() {
 }
 
 #[test]
+fn stale_power_consent_blocks_level_test_and_live_capture_before_activation() {
+    let mic = Microphone {
+        power_epoch: mic_power::epoch().wrapping_sub(1),
+        id: "unavailable".into(),
+        name: String::new(),
+        available: true,
+        is_default: false,
+    };
+    for limit in [None, Some(Duration::from_secs(5))] {
+        let error = run(
+            &mic,
+            || false,
+            |_| panic!("setup"),
+            |_| panic!("packet"),
+            limit,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "mic_power_changed");
+    }
+}
+
+#[test]
 fn cancelled_before_activation_never_touches_an_endpoint() {
     let m = Microphone {
+        power_epoch: 0,
         id: "unavailable".into(),
         name: String::new(),
         available: false,

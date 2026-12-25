@@ -577,6 +577,8 @@ mod tests {
 #[serde(rename_all = "camelCase")]
 #[derive(PartialEq)]
 pub struct Microphone {
+    #[serde(default)]
+    pub power_epoch: u32,
     pub id: String,
     pub name: String,
     pub is_default: bool,

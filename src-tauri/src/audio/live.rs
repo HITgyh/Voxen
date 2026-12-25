@@ -2091,6 +2091,7 @@ mod tests {
         let h = LiveHarness::new();
         let manager = &h.manager;
         let mic = crate::audio::capture::Microphone {
+            power_epoch: 0,
             id: "fixture".into(),
             name: "Fixture input".into(),
             is_default: false,

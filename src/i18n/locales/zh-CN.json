@@ -116,6 +116,8 @@
     "asr_stop_timeout": "语音识别未能及时停止。",
     "source_change_while_capturing": "更改音频源前请先停止转录。当前会话会先安全保存。",
     "language_change_while_capturing": "请先停止转录再更改识别语言。当前会话保持原语言与模型；新选择将应用于下一次会话。",
+    "mic_power_changed": "电脑已休眠或唤醒，请重新确认麦克风后再开始。",
+    "mic_power_unavailable": "无法监听系统休眠状态，请刷新麦克风列表后重试。",
     "mic_denied": "请在 Windows 设置 → 隐私和安全性 → 麦克风中允许桌面应用访问，然后重试。",
     "mic_busy": "请关闭独占麦克风的程序，再重试。",
     "mic_format": "请在 Windows 声音设置中选择兼容的共享音频格式。",

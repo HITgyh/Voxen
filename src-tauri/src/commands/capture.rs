@@ -160,10 +160,14 @@ pub fn get_active_session(state: State<'_, AppState>) -> Option<crate::sessions:
 }
 
 #[tauri::command]
-pub async fn list_microphones() -> Result<Vec<Microphone>, AppError> {
+pub async fn list_microphones(app: AppHandle) -> Result<Vec<Microphone>, AppError> {
     crate::edition::require_microphone()?;
     #[cfg(windows)]
     {
+        use crate::audio::windows::mic_power::Watch;
+        if app.try_state::<Watch>().is_none() {
+            app.manage(Watch::register()?);
+        }
         tauri::async_runtime::spawn_blocking(crate::audio::windows::mic::list)
             .await
             .map_err(|_| AppError::internal("Microphone enumeration failed"))?
@@ -176,6 +180,7 @@ pub async fn list_microphones() -> Result<Vec<Microphone>, AppError> {
 pub async fn start_microphone(
     window: tauri::WebviewWindow,
     device_id: String,
+    power_epoch: u32,
     test_only: bool,
     confirmed: bool,
 ) -> Result<CaptureSnapshot, AppError> {
@@ -188,12 +193,20 @@ pub async fn start_microphone(
     #[cfg(windows)]
     {
         tauri::async_runtime::spawn_blocking(move || {
+            use crate::audio::windows::mic_power;
+            if window.try_state::<mic_power::Watch>().is_none() {
+                return Err(AppError::new(
+                    "mic_power_unavailable",
+                    "Refresh microphone inputs first.",
+                ));
+            }
             let mic = crate::audio::windows::mic::list()?
                 .into_iter()
                 .find(|m| m.available && m.id == device_id)
                 .ok_or_else(|| {
                     AppError::new("mic_unavailable", "Refresh and reselect the microphone.")
                 })?;
+            mic_power::check(power_epoch).map_err(|e| AppError::new(e.code, e.message))?;
             let state = window.state::<AppState>();
             if test_only {
                 let _starting = state

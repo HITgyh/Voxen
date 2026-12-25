@@ -7,6 +7,7 @@
 #![cfg(target_os = "windows")]
 
 pub mod mic;
+pub(crate) mod mic_power;
 use crate::audio::capture::LiveSource;
 use std::collections::BTreeMap;
 use std::ffi::c_void;

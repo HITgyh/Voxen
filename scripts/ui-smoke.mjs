@@ -30,9 +30,9 @@ function exercise() {
   const model={id:"nemotron-streaming-en-0.6b-q8_0",name:"English",license:"NVIDIA Open Model License",installed:true,inferenceSupported:true};
   const values={
     list_microphones:[
-      {name:"Default input",id:"one",isDefault:true,available:true},
-      {name:"USB mic",id:"two",isDefault:false,available:true},
-      {name:"Disconnected",id:"off",isDefault:false,available:false}
+      {powerEpoch:0,name:"Default input",id:"one",isDefault:true,available:true},
+      {powerEpoch:0,name:"USB mic",id:"two",isDefault:false,available:true},
+      {powerEpoch:0,name:"Disconnected",id:"off",isDefault:false,available:false}
     ],
     save_settings:settings,
     "plugin:app|identifier":(lite?"com.voxen.lite":"com.voxen.desktop")+(preview?".beta":""),
@@ -167,10 +167,15 @@ function exercise() {
       values.list_microphones=values.list_microphones.map(m=>m.id==="off"?m:{...m,available:true,isDefault:m.id==="one"});
       await rescan();
       check(input.value==="one" && !find(".mic-controls input").checked && find(selector).disabled,"idle reconnect restored consent");
+      find(".mic-controls input").click();await wait(80);
+      values.list_microphones=values.list_microphones.map(m=>({...m,powerEpoch:2}));
+      await rescan();
+      check(input.value==="one" && !find(".mic-controls input").checked && find(selector).disabled,"wake retained microphone consent");
+      check(!calls.some(([cmd])=>cmd==="start_microphone"),"automatic microphone restart after wake");
       change(input,"two"); await wait(80);
       find(".mic-controls input").click();await wait(80);
       find(".mic-controls > button").click();await wait(100);
-      check(calls.some(([cmd,a])=>cmd==="start_microphone" && a.deviceId==="two" && a.testOnly && a.confirmed),"test did not use selected device");
+      check(calls.some(([cmd,a])=>cmd==="start_microphone" && a.deviceId==="two" && a.powerEpoch===2 && a.testOnly && a.confirmed),"test did not use selected device");
       const mic={...status,application:null,microphone:values.list_microphones[1],scope:"microphone_test",sessionId:null,streamId:"test",startedAtMs:10,updatedAtMs:10};
       await send("capture-status",mic);await wait(120);
       const sample={sessionId:null,streamId:"test",updatedAtMs:10,peakLevel:0.5};
@@ -186,7 +191,7 @@ function exercise() {
       await send("capture-status",{...mic,state:"idle",finishedAtMs:11,updatedAtMs:11});await wait(120);
       values.start_microphone={status:{...mic,scope:"microphone",sessionId:"live",startedAtMs:12,updatedAtMs:12},metrics:null};
       find(selector).click();await wait(100);
-      check(calls.some(([cmd,a])=>cmd==="start_microphone" && a.deviceId==="two" && !a.testOnly && a.confirmed),"mic transcription start "+document.body.innerText.slice(0,150));
+      check(calls.some(([cmd,a])=>cmd==="start_microphone" && a.deviceId==="two" && a.powerEpoch===2 && !a.testOnly && a.confirmed),"mic transcription start "+document.body.innerText.slice(0,150));
       await send("capture-status",{...values.start_microphone.status,state:"error",finishedAtMs:14,updatedAtMs:14,lastError:{code:"mic_unavailable",atMs:14}});
       await wait(150);
       check(!find(".mic-controls input")?.checked && !calls.some(([cmd])=>cmd==="start_capture"),"fallback after microphone loss");

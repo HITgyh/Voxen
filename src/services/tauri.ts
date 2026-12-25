@@ -555,10 +555,10 @@ export interface CaptureRecoveryDiagnostics {
   notificationMode: string | null;
 }
 
-export interface Microphone { id: string; name: string; available: boolean; isDefault: boolean }
+export interface Microphone { powerEpoch: number; id: string; name: string; available: boolean; isDefault: boolean }
 export const listMicrophones = () => invoke<Microphone[]>("list_microphones");
-export const startMicrophone = (deviceId: string, testOnly: boolean) =>
-  invoke<CaptureSnapshot>("start_microphone", { deviceId, testOnly, confirmed: true });
+export const startMicrophone = (device: Microphone, testOnly: boolean) =>
+  invoke<CaptureSnapshot>("start_microphone", { deviceId: device.id, powerEpoch: device.powerEpoch, testOnly, confirmed: true });
 
 export interface CaptureStatus {
   microphone?: Microphone | null;

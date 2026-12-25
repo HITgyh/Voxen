@@ -272,12 +272,12 @@ export function QuickPanelApp({ lite }: { lite?: {
   }, [settings, captureActive, busy, selectableSources]);
 
   async function handleStart() {
-    if (!settings || busy || (mic.enabled ? !mic.id : !settings.audio.applicationId)) return;
+    if (!settings || busy || (mic.enabled ? !mic.confirmedDevice : !settings.audio.applicationId)) return;
     setBusy("start");
     setError(null);
     setNotice(null);
     try {
-      const snapshot = mic.id ? await startMicrophone(mic.id, false) : await startCapture(settings.audio.applicationId!);
+      const snapshot = mic.confirmedDevice ? await startMicrophone(mic.confirmedDevice, false) : await startCapture(settings.audio.applicationId!);
       applyCapture(snapshot.status, snapshot.metrics);
       const current = captureRef.current;
       if (!stillTranscribing(current, snapshot.status)) return;
