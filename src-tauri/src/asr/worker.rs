@@ -32,6 +32,43 @@ pub struct ModelLoadSpec {
     pub filename: String,
 }
 
+// Keep native library loading on the ASR thread. Only the file digest runs
+// concurrently, under the same cross-edition lease used by the recognizer.
+fn prepare_model<T>(
+    spec: &ModelLoadSpec,
+    load_runtime: impl FnOnce() -> Result<T, AppError>,
+) -> Result<(T, std::fs::File, u64), AppError> {
+    let lease = crate::models::lease::acquire(&spec.path, false)?;
+    let verify = || {
+        let started = Instant::now();
+        let verification = verify_model_file(&spec.path, spec.expected_size, &spec.expected_sha256);
+        (verification, started.elapsed().as_millis() as u64)
+    };
+    thread::scope(|scope| {
+        let verifier = thread::Builder::new()
+            .name("voxen-model-verify".into())
+            .spawn_scoped(scope, verify);
+        let runtime = load_runtime();
+        let (verification, elapsed) = match verifier {
+            Ok(handle) => handle
+                .join()
+                .map_err(|_| AppError::internal("Model verification thread failed"))?,
+            Err(_) => verify(),
+        };
+        let runtime = runtime?;
+        if !verification.valid {
+            return Err(AppError::new(
+                "model_corrupt",
+                format!(
+                    "{} Recovery: verify or remove the model on the Live page and download it again.",
+                    verification.message
+                ),
+            ));
+        }
+        Ok((runtime, lease, elapsed))
+    })
+}
+
 #[derive(Debug)]
 pub struct WavJob {
     pub session_id: String,
@@ -700,37 +737,20 @@ impl Worker {
                 .expect("dll path present when found"),
         );
 
-        let runtime_start = Instant::now();
-        let runtime = match NemoRuntime::load(&dll_path) {
-            Ok(runtime) => runtime,
-            Err(error) => return Err(self.fail_load(&error)),
-        };
-        let runtime_load_ms = runtime_start.elapsed().as_millis() as u64;
+        let ((runtime, runtime_load_ms), lease, model_verify_ms) = prepare_model(spec, || {
+            let runtime_start = Instant::now();
+            let runtime = NemoRuntime::load(&dll_path)?;
+            let elapsed = runtime_start.elapsed().as_millis() as u64;
+            self.set_status(|status| {
+                status.state = AsrState::LoadingModel;
+                status.runtime_loaded = true;
+                status.runtime_version = Some(runtime.version().to_string());
+                status.runtime_path = Some(runtime.path().to_string_lossy().to_string());
+            });
+            Ok((runtime, elapsed))
+        })
+        .map_err(|error| self.fail_load(&error))?;
         let runtime_version = runtime.version().to_string();
-        let loaded_runtime_path = runtime.path().to_string_lossy().to_string();
-
-        self.set_status(|status| {
-            status.state = AsrState::LoadingModel;
-            status.runtime_loaded = true;
-            status.runtime_version = Some(runtime_version.clone());
-            status.runtime_path = Some(loaded_runtime_path.clone());
-        });
-
-        let lease =
-            crate::models::lease::acquire(&spec.path, false).map_err(|e| self.fail_load(&e))?;
-        let verify_start = Instant::now();
-        let verification = verify_model_file(&spec.path, spec.expected_size, &spec.expected_sha256);
-        let model_verify_ms = verify_start.elapsed().as_millis() as u64;
-        if !verification.valid {
-            let error = AppError::new(
-                "model_corrupt",
-                format!(
-                    "{} Recovery: verify or remove the model on the Live page and download it again.",
-                    verification.message
-                ),
-            );
-            return Err(self.fail_load(&error));
-        }
 
         let attempts = backend_attempt_plan(backend, device_index);
         let mut last_error: Option<AppError> = None;
@@ -1420,6 +1440,41 @@ fn finalize_live_utterance(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preparation_keeps_lease_and_rechecks_same_size_replacements() {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = ModelLoadSpec {
+            model_id: "fixture".into(),
+            filename: "fixture.gguf".into(),
+            path: dir.path().join("fixture.gguf"),
+            expected_size: 3,
+            expected_sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+                .into(),
+        };
+        std::fs::write(&spec.path, b"abc").unwrap();
+        let owner = thread::current().id();
+        let (_, lease, _) = prepare_model(&spec, || {
+            assert_eq!(thread::current().id(), owner);
+            assert!(crate::models::lease::acquire(&spec.path, true).is_err());
+            Ok(())
+        })
+        .unwrap();
+        assert!(crate::models::lease::acquire(&spec.path, true).is_err());
+        drop(lease);
+        let failure =
+            prepare_model(&spec, || Err::<(), _>(AppError::new("runtime", "fixture"))).unwrap_err();
+        assert_eq!(failure.code, "runtime");
+        let writer = crate::models::lease::acquire(&spec.path, true).unwrap();
+        assert!(prepare_model(&spec, || Ok(())).is_err());
+        std::fs::write(&spec.path, b"abd").unwrap();
+        drop(writer);
+        assert_eq!(
+            prepare_model(&spec, || Ok(())).unwrap_err().code,
+            "model_corrupt"
+        );
+        assert!(crate::models::lease::acquire(&spec.path, true).is_ok());
+    }
 
     #[test]
     fn backend_attempt_plan_respects_explicit_preferences() {
